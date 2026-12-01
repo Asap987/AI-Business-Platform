@@ -6,8 +6,11 @@
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** Returns the origin to trust, or throws. Packaged builds accept https only; development also accepts http on localhost. */
-function resolveAppOrigin(rawUrl, { packaged }) {
+/**
+ * Returns the origin to trust, or throws. Customer builds accept https only. Development runs and clearly marked TEST builds
+ * (testBuild) also accept http on localhost, so the app can be tried on one computer before anything is deployed.
+ */
+function resolveAppOrigin(rawUrl, { packaged, testBuild = false }) {
   let u;
   try {
     u = new URL(String(rawUrl || "").trim());
@@ -17,8 +20,8 @@ function resolveAppOrigin(rawUrl, { packaged }) {
   if (u.username || u.password) throw new Error("The KASORA AI address must not contain a user name or password.");
   const local = LOCAL_HOSTS.has(u.hostname);
   if (u.protocol === "https:") return u.origin;
-  if (u.protocol === "http:" && local && !packaged) return u.origin;
-  throw new Error(packaged ? "The KASORA AI address must start with https://." : "Use https://, or http:// only for localhost.");
+  if (u.protocol === "http:" && local && (!packaged || testBuild)) return u.origin;
+  throw new Error(packaged && !testBuild ? "The KASORA AI address must start with https://." : "Use https://, or http:// only for localhost.");
 }
 
 function isSameOrigin(url, origin) {

@@ -14,6 +14,12 @@ test("packaged builds accept https only", () => {
   }
 });
 
+test("a marked test build may use http on localhost, never elsewhere", () => {
+  assert.equal(resolveAppOrigin("http://localhost:3000", { packaged: true, testBuild: true }), "http://localhost:3000");
+  assert.throws(() => resolveAppOrigin("http://app.kasora.example", { packaged: true, testBuild: true }));
+  assert.throws(() => resolveAppOrigin("http://localhost:3000", { packaged: true, testBuild: false }));
+});
+
 test("development allows http only for localhost", () => {
   assert.equal(resolveAppOrigin("http://localhost:3000", { packaged: false }), "http://localhost:3000");
   assert.equal(resolveAppOrigin("http://127.0.0.1:3000", { packaged: false }), "http://127.0.0.1:3000");

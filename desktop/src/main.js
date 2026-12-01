@@ -9,26 +9,27 @@ const PARTITION = "persist:kasora"; // sign-in cookies live here, separate from 
 let win = null;
 let origin = null;
 let appUrl = null;
+let testBuild = false;
 
-function configuredUrl() {
-  if (process.env.KASORA_APP_URL) return process.env.KASORA_APP_URL;
+function readConfig() {
+  if (process.env.KASORA_APP_URL) return { appUrl: process.env.KASORA_APP_URL, testBuild: false };
   const candidates = [path.join(process.resourcesPath || "", "app-config.json"), path.join(__dirname, "..", "app-config.json")];
   for (const file of candidates) {
     try {
-      const url = JSON.parse(fs.readFileSync(file, "utf8")).appUrl;
-      if (url) return url;
+      const cfg = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (cfg.appUrl) return { appUrl: cfg.appUrl, testBuild: cfg.testBuild === true };
     } catch {
       /* try the next place */
     }
   }
-  return "";
+  return { appUrl: "", testBuild: false };
 }
 
 function createWindow() {
   const stateFile = path.join(app.getPath("userData"), "window-state.json");
   const state = loadWindowState(stateFile);
   win = new BrowserWindow({
-    width: state.width, height: state.height, minWidth: 900, minHeight: 600, show: false, backgroundColor: "#0f172a", title: "KASORA AI",
+    width: state.width, height: state.height, minWidth: 900, minHeight: 600, show: false, backgroundColor: "#0f172a", title: testBuild ? "KASORA AI - TEST BUILD (not for customers)" : "KASORA AI",
     webPreferences: {
       partition: PARTITION, preload: path.join(__dirname, "preload.js"),
       contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true,
@@ -37,6 +38,7 @@ function createWindow() {
   });
   if (state.maximized) win.maximize();
   win.once("ready-to-show", () => win.show());
+  win.on("page-title-updated", (e) => e.preventDefault()); // keeps the TEST BUILD marker visible
 
   const persist = () => {
     if (!win || win.isDestroyed()) return;
@@ -89,7 +91,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
     try {
-      origin = resolveAppOrigin(configuredUrl(), { packaged: app.isPackaged });
+      const cfg = readConfig();
+      testBuild = cfg.testBuild;
+      origin = resolveAppOrigin(cfg.appUrl, { packaged: app.isPackaged, testBuild });
       appUrl = origin + "/";
     } catch (err) {
       dialog.showErrorBox("KASORA AI can't start", `${err.message}\n\nAsk your administrator for the correct installer.`);

@@ -1,13 +1,20 @@
-# Builds the KASORA AI desktop installers (Windows and macOS). Manual only: nothing runs on push, nothing is published.
+# Builds the KASORA AI desktop installers (Windows x64, macOS Intel and Apple silicon). Nothing is published.
+# With no app_url the installers are marked TEST BUILD and open http://localhost:3000 (for trying the app on one computer,
+# never for customers). With an https app_url they open that address.
 # The installers are UNSIGNED. Windows will show "unknown publisher" and macOS Gatekeeper will block them until the owner
 # adds code-signing certificates (see documentation/desktop-app.md). No secrets are used by this workflow.
+# It runs on a push to the feature branch that changes desktop/ (or this file), and by hand from the Actions tab.
 name: Desktop installers
 on:
+  push:
+    branches: [feature/frontend-shell-and-voice-foundation]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
     inputs:
       app_url:
-        description: "Address of the deployed KASORA AI web app (must start with https://)"
-        required: true
+        description: "Deployed KASORA AI address (https://...). Leave empty for a TEST build that opens http://localhost:3000"
+        required: false
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -37,8 +44,17 @@ jobs:
         shell: bash
         env:
           APP_URL: ${{ inputs.app_url }}
-        run: node -e "const u=new URL(process.env.APP_URL); if(u.protocol!=='https:'||u.username||u.password){throw new Error('app_url must be a plain https address')} require('fs').writeFileSync('app-config.json', JSON.stringify({appUrl:u.origin}))"
+        run: |
+          node -e "
+          const fs = require('fs');
+          const raw = (process.env.APP_URL || '').trim();
+          if (!raw) { fs.writeFileSync('app-config.json', JSON.stringify({ appUrl: 'http://localhost:3000', testBuild: true })); console.log('TEST build'); process.exit(0); }
+          const u = new URL(raw);
+          if (u.protocol !== 'https:' || u.username || u.password) throw new Error('app_url must be a plain https address');
+          fs.writeFileSync('app-config.json', JSON.stringify({ appUrl: u.origin, testBuild: false }));"
       - run: npm run ${{ matrix.script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"   # unsigned until the owner supplies certificates
       - uses: actions/upload-artifact@v4
         with:
           name: kasora-desktop-${{ matrix.os }}

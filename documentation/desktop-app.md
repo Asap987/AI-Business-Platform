@@ -15,6 +15,14 @@ Folder: `desktop/`. Added 2026-11-27. It is a **thin, locked-down window around 
 - Bad certificates are never accepted. Developer tools are off in packaged builds. One window instance at a time. No telemetry, no auto-updater.
 - If the app cannot be reached, a local offline page with "Try again" is shown.
 
+## Installers (added 2026-12-01)
+- **Windows** (x64, `.exe` NSIS) and **macOS** (Intel and Apple silicon, `.dmg`) are built by the GitHub Actions workflow *Desktop installers*, because macOS installers can only be built on a Mac and Windows installers need Windows tooling that is not available in Claude's Linux workspace (a local attempt failed at the Windows step and its output was discarded).
+- With no address given, the workflow makes **TEST builds**: the window title says "TEST BUILD (not for customers)" and the app opens `http://localhost:3000`, so you can try it on one computer with the web app running locally. Only localhost http is accepted in a test build; every other address must be https.
+- With an https address (run it by hand from the Actions tab and fill in `app_url`) it makes a customer build for that address.
+- The workflow runs automatically on a push to the feature branch that changes `desktop/`, and by hand. Download the `.exe` / `.dmg` from the run's **Artifacts**. Nothing is published or released.
+- Unsigned: Windows SmartScreen shows "unknown publisher" (More info > Run anyway); on macOS right-click the app > Open, or allow it in System Settings > Privacy & Security. Do not give unsigned installers to customers.
+- Claude could not start or watch the run itself (its GitHub CLI token is invalid), so whether the first run succeeds is **unknown** until you look at the Actions tab.
+
 ## Build and run
 ```
 cd desktop
@@ -26,7 +34,7 @@ Installers: set `appUrl` in `desktop/app-config.json` (https only) or use the ma
 
 ## Verified, and not verified
 - Verified here (Linux, Electron 45.5.0, virtual display): the 6 unit tests; the security behaviour listed above; offline page; packaging config produces a valid unpacked app with `app-config.json` as a resource.
-- **Not verified:** actual Windows and macOS installers (the workflow has never run), installing/opening on either OS, the real KASORA web app's sign-in inside the shell (cookie/Origin behaviour on a real deployed domain), microphone on those systems.
+- **Not verified:** actual Windows and macOS installers (the workflow has not been seen to run), installing/opening on either OS, the real KASORA web app's sign-in inside the shell (cookie/Origin behaviour on a real deployed domain), microphone on those systems.
 - A single-sign-on or payment page on another domain would be blocked in the window (it opens in the browser instead). None exists today.
 
 ## Needs the owner
