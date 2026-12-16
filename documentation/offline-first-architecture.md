@@ -45,8 +45,8 @@ The web and desktop clients must use the same API schemas and server-side busine
 
 ## 3. Web implementation
 
-- Package a versioned application shell in a Service Worker.
-- Cache static assets and the minimum navigation resources required to reopen the application.
+- Register a versioned Service Worker from the application origin.
+- Cache versioned static assets and only the minimum generic navigation shell required to reopen the application. Do not cache authenticated API responses, account pages containing personal data, or tenant-specific records in Phase 1.
 - Use IndexedDB for explicitly permitted cached records, downloaded documents and drafts.
 - Avoid caching authenticated API responses indiscriminately. Define resource-specific cache rules and clear sensitive caches on logout, account switch, session revocation or tenant change.
 - Do not store session cookies, access tokens, API keys or provider credentials in IndexedDB, localStorage, Cache Storage or the Service Worker.
@@ -55,8 +55,11 @@ The web and desktop clients must use the same API schemas and server-side busine
 
 ## 4. Desktop implementation
 
-- Package the frontend assets inside the Electron application so the shell can open without contacting a deployed website.
-- Keep Electron security controls: context isolation, sandbox, disabled Node integration, strict navigation allowlist, certificate verification and a minimal preload surface.
+- Package the Next.js frontend using its **standalone server output**, not static export. The current application has dynamic customer and case detail routes, so static export would require changing route behavior.
+- Start the packaged Next.js server as a separate child process, bound only to `127.0.0.1`, using an available local port. The Electron shell waits for the local server to become healthy before loading it and stops the child process when the app exits.
+- The local server is only a delivery mechanism for the UI. Backend APIs, authentication, tenant isolation and business data remain server-side; local UI availability does not mean those services are available offline.
+- Do not use a fixed public-facing port, bind the local UI server to `0.0.0.0`, or accept arbitrary local URLs. Restrict navigation to the exact generated local origin.
+- Keep Electron security controls: context isolation, sandbox, disabled Node integration, strict navigation allowlist, certificate verification and a minimal preload surface. Prefer a narrowly scoped custom application protocol for any bundled local static resources; do not expose broad `file://` access.
 - Use an encrypted local database or an appropriately protected local data store; do not treat ordinary browser storage as sufficient protection for sensitive organization records.
 - Bind local data to the signed-in user and tenant. Define retention, logout cleanup and remote-revocation behavior.
 - Desktop may retain a larger approved cache and offer a richer outbox than Web, but cannot bypass server authorization or approval checks.
@@ -91,7 +94,8 @@ The web and desktop clients must use the same API schemas and server-side busine
 - Confirm supported browsers and minimum desktop operating systems.
 
 ### Phase 1 — Offline application shell
-- Package the frontend for Electron.
+- Build the Next.js frontend in standalone mode and package its server output with the Electron installer.
+- Start the packaged frontend on loopback only and verify the desktop shell opens without a deployed website or an externally running frontend server.
 - Add a Service Worker and versioned static-asset caching for Web.
 - Add online/offline/reconnecting indicators.
 - Ensure upgrades and failed asset updates recover safely.
