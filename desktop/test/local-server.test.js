@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { resolveServerEntry, findAvailablePort } = require("../src/local-server");
+const { LOCAL_PORT, resolveServerEntry, getLocalFrontendUrl } = require("../src/local-server");
 
 test("resolves the packaged Next standalone server entry", () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "kasora-frontend-"));
@@ -27,8 +27,10 @@ test("rejects a missing packaged frontend instead of silently opening a remote s
   }
 });
 
-test("allocates a loopback port", async () => {
-  const port = await findAvailablePort();
-  assert.ok(Number.isInteger(port));
-  assert.ok(port > 0 && port <= 65535);
+test("uses the exact localhost origin allowed by the backend CORS and CSRF configuration", () => {
+  assert.equal(LOCAL_PORT, 3000);
+  assert.equal(getLocalFrontendUrl(), "http://localhost:3000");
+  assert.equal(getLocalFrontendUrl(3001), "http://localhost:3001");
+  assert.throws(() => getLocalFrontendUrl(0), /port is invalid/);
+  assert.throws(() => getLocalFrontendUrl(65536), /port is invalid/);
 });

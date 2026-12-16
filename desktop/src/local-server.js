@@ -3,8 +3,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
-const net = require("node:net");
 const { spawn } = require("node:child_process");
+
+// Keep this origin stable: the API's exact-origin CORS and CSRF policy already
+// includes http://localhost:3000. If occupied, fail closed rather than trust
+// another process or silently switch to an unapproved origin.
+const LOCAL_PORT = 3000;
+const LOCAL_HOST = "127.0.0.1";
 
 function resolveServerEntry(frontendDirectory) {
   const entry = path.resolve(frontendDirectory, "server.js");
@@ -14,21 +19,11 @@ function resolveServerEntry(frontendDirectory) {
   return entry;
 }
 
-function findAvailablePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (!address || typeof address === "string") {
-        server.close();
-        reject(new Error("Could not allocate a local Kasora port."));
-        return;
-      }
-      const { port } = address;
-      server.close((error) => error ? reject(error) : resolve(port));
-    });
-  });
+function getLocalFrontendUrl(port = LOCAL_PORT) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("The local Kasora port is invalid.");
+  }
+  return "http://localhost:" + port;
 }
 
 function probe(url) {
@@ -48,8 +43,8 @@ async function startLocalFrontend(options = {}) {
   const executablePath = options.executablePath || process.execPath;
   const parentEnv = options.env || process.env;
   const timeoutMs = options.timeoutMs || 30000;
-  const port = await findAvailablePort();
-  const url = "http://127.0.0.1:" + port;
+  const port = options.port || LOCAL_PORT;
+  const url = getLocalFrontendUrl(port);
 
   const child = spawn(executablePath, [serverEntry], {
     cwd: frontendDirectory,
@@ -57,7 +52,7 @@ async function startLocalFrontend(options = {}) {
       ...parentEnv,
       ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: "production",
-      HOSTNAME: "127.0.0.1",
+      HOSTNAME: LOCAL_HOST,
       PORT: String(port),
       NEXT_TELEMETRY_DISABLED: "1",
     },
@@ -78,13 +73,13 @@ async function startLocalFrontend(options = {}) {
         error ? reject(error) : resolve();
       };
       const onError = (error) => finish(new Error("Could not start the bundled Kasora frontend: " + error.message));
-      const onExit = (code, signal) => finish(new Error("The bundled Kasora frontend stopped before it became ready (code " + code + ", signal " + signal + ")."));
+      const onExit = (code, signal) => finish(new Error("The bundled Kasora frontend stopped before it became ready (code " + code + ", signal " + signal + "). Port 3000 may already be in use."));
       child.once("error", onError);
       child.once("exit", onExit);
       const timeout = setTimeout(() => finish(new Error("The bundled Kasora frontend did not become ready within " + timeoutMs + "ms.")), timeoutMs);
       const interval = setInterval(async () => {
         if (child.exitCode !== null || child.signalCode !== null) return;
-        if (await probe(url + "/login")) finish();
+        if (await probe("http://" + LOCAL_HOST + ":" + port + "/login")) finish();
       }, 250);
     });
   } catch (error) {
@@ -100,4 +95,4 @@ async function startLocalFrontend(options = {}) {
   };
 }
 
-module.exports = { resolveServerEntry, findAvailablePort, startLocalFrontend };
+module.exports = { LOCAL_PORT, resolveServerEntry, getLocalFrontendUrl, startLocalFrontend };
