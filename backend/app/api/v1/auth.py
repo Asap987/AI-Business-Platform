@@ -92,12 +92,13 @@ async def login(body: LoginBody, request: Request, response: Response, db: Async
     user = (await db.execute(select(User).where(User.email == body.email.lower()))).scalar_one_or_none()
     ok = verify_password(body.password, user.password_hash if user else None)
     business = await db.get(Business, user.business_id) if user else None
-    if not (ok and user and user.status == "active" and business and business.status == "active"):
+    role = await db.get(Role, user.role_id) if user else None
+    if not (ok and user and user.status == "active" and business and business.status == "active"
+            and role and role.business_id == user.business_id):
         raise HTTPException(401, "Incorrect email or password")  # same answer for every failure
     user.last_login_at = datetime.now(timezone.utc)
     await _start_session(db, user, business.id, response, settings)
     await db.commit()
-    role = await db.get(Role, user.role_id)
     return _session_response(Principal(user=user, role=role, business=business, session=None), request.app.state.email.enabled)  # type: ignore[arg-type]
 
 
