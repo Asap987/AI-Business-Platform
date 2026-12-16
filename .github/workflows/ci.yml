@@ -2,6 +2,9 @@ name: Application CI
 
 on:
   push:
+    branches:
+      - main
+      - feature/frontend-shell-and-voice-foundation
   pull_request:
     branches:
       - main
