@@ -11,6 +11,7 @@ on:
       - feature/frontend-shell-and-voice-foundation
       - chatgpt/ci-quality-gates
       - chatgpt/electron-monterey-compat
+      - chatgpt/offline-shell-phase1
   workflow_dispatch:
 
 permissions:
