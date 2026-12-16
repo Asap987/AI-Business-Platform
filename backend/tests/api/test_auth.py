@@ -151,6 +151,50 @@ async def test_forgot_password_never_reveals_whether_an_account_exists(client):
     assert known.status_code == unknown.status_code == 204 and known.content == unknown.content
 
 
+async def test_session_cannot_be_rebound_to_another_business(env):
+    app, factory, settings = env
+    async with make_client(app) as alpha, make_client(app) as beta:
+        await register(alpha, email="alpha@example.test", business_name="Alpha")
+        beta_body = (await register(beta, email="beta@example.test", business_name="Beta")).json()
+        token = alpha.cookies.get(settings.session_cookie_name)
+        async with factory() as db:
+            session = (await db.execute(
+                select(AuthSession).where(AuthSession.token_hash == token_digest(token))
+            )).scalar_one()
+            beta_business = await db.get(Business, beta_body["business"]["id"])
+            session.business_id = beta_business.id
+            await db.commit()
+
+        # A valid Alpha cookie must not become a Beta session just because
+        # the session row's business_id is inconsistent.
+        assert (await alpha.get("/api/v1/auth/me")).status_code == 401
+        assert (await alpha.get("/api/v1/users")).status_code == 401
+
+
+async def test_user_cannot_authenticate_with_another_business_role(env):
+    app, factory, settings = env
+    async with make_client(app) as alpha, make_client(app) as beta:
+        await register(alpha, email="alpha@example.test", business_name="Alpha")
+        beta_body = (await register(beta, email="beta@example.test", business_name="Beta")).json()
+        async with factory() as db:
+            alpha_user = (await db.execute(select(User).where(User.email == "alpha@example.test"))).scalar_one()
+            beta_business_id = beta_body["business"]["id"]
+            beta_role = (await db.execute(
+                select(Role).where(Role.business_id == beta_business_id, Role.name == "Administrator")
+            )).scalar_one()
+            alpha_user.role_id = beta_role.id
+            await db.commit()
+
+        # Both an existing cookie and a fresh login must reject the inconsistent role binding.
+        assert (await alpha.get("/api/v1/auth/me")).status_code == 401
+        alpha.cookies.clear()
+        login_response = await alpha.post(
+            "/api/v1/auth/login",
+            json={"email": "alpha@example.test", "password": REG["password"]},
+        )
+        assert login_response.status_code == 401
+
+
 async def test_business_header_must_match_the_session_business(client):
     me = (await register(client)).json()
     own = await client.get("/api/v1/auth/me", headers={"X-Business-Id": me["business"]["id"]})
