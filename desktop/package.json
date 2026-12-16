@@ -2,14 +2,15 @@
   "name": "kasora-desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "KASORA AI desktop shell: a secure window around the KASORA AI web app (Windows and macOS).",
+  "description": "KASORA AI desktop application with a locally packaged frontend.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
-    "dist:win": "electron-builder --win nsis --x64",
-    "dist:mac": "electron-builder --mac dmg --x64 --arm64",
-    "pack": "electron-builder --dir"
+    "prepare:frontend": "node scripts/package-frontend.js",
+    "dist:win": "npm run prepare:frontend && electron-builder --win nsis --x64",
+    "dist:mac": "npm run prepare:frontend && electron-builder --mac dmg --x64 --arm64",
+    "pack": "npm run prepare:frontend && electron-builder --dir"
   },
   "devDependencies": {
     "electron": "43.10.0",
@@ -28,14 +29,12 @@
     ],
     "extraResources": [
       {
-        "from": "app-config.json",
-        "to": "app-config.json"
+        "from": "build/frontend",
+        "to": "frontend"
       }
     ],
     "win": {
-      "target": [
-        "nsis"
-      ]
+      "target": ["nsis"]
     },
     "nsis": {
       "oneClick": false,
@@ -44,9 +43,7 @@
     },
     "mac": {
       "category": "public.app-category.business",
-      "target": [
-        "dmg"
-      ],
+      "target": ["dmg"],
       "hardenedRuntime": true,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "KASORA AI uses the microphone for test calls you start."

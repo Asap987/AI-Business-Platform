@@ -4,12 +4,14 @@ const fs = require("node:fs");
 const { app, BrowserWindow, Menu, shell, session, dialog } = require("electron");
 const { resolveAppOrigin, allowNavigation, allowExternalOpen, allowPermission } = require("./security");
 const { loadWindowState, saveWindowState } = require("./state");
+const { startLocalFrontend } = require("./local-server");
 
-const PARTITION = "persist:kasora"; // sign-in cookies live here, separate from any other app
+const PARTITION = "persist:kasora";
 let win = null;
 let origin = null;
 let appUrl = null;
 let testBuild = false;
+let localFrontend = null;
 
 function readConfig() {
   if (process.env.KASORA_APP_URL) return { appUrl: process.env.KASORA_APP_URL, testBuild: false };
@@ -22,7 +24,7 @@ function readConfig() {
       /* try the next place */
     }
   }
-  return { appUrl: "", testBuild: false };
+  return { appUrl: "http://localhost:3000", testBuild: false };
 }
 
 function createWindow() {
@@ -38,7 +40,7 @@ function createWindow() {
   });
   if (state.maximized) win.maximize();
   win.once("ready-to-show", () => win.show());
-  win.on("page-title-updated", (e) => e.preventDefault()); // keeps the TEST BUILD marker visible
+  win.on("page-title-updated", (e) => e.preventDefault());
 
   const persist = () => {
     if (!win || win.isDestroyed()) return;
@@ -48,8 +50,8 @@ function createWindow() {
   win.on("close", persist);
 
   win.webContents.on("did-fail-load", (_e, code, description, _failedUrl, isMainFrame) => {
-    if (!isMainFrame || code === -3) return; // -3 = aborted by a redirect we caused
-    win.loadFile(path.join(__dirname, "offline.html"), { query: { reason: `${description} (${code})` } });
+    if (!isMainFrame || code === -3) return;
+    win.loadFile(path.join(__dirname, "offline.html"), { query: { reason: description + " (" + code + ")" } });
   });
   load();
 }
@@ -58,7 +60,6 @@ function load() {
   if (win && !win.isDestroyed()) win.loadURL(appUrl);
 }
 
-/** Applied to EVERY window and frame host, including popups the app opens, so no window can be steered off the app's origin. */
 function guardContents(contents) {
   contents.on("will-navigate", (event, url) => {
     if (url.startsWith("kasora-retry://")) { event.preventDefault(); load(); return; }
@@ -80,8 +81,7 @@ function lockDownSession() {
   const ses = session.fromPartition(PARTITION);
   ses.setPermissionRequestHandler((wc, permission, callback, details) => callback(allowPermission(permission, details.requestingUrl || wc.getURL(), origin, details)));
   ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => allowPermission(permission, requestingOrigin, origin, { mediaTypes: details.mediaType === "audio" ? ["audio"] : [] }));
-  // Never silently accept a bad certificate.
-  ses.setCertificateVerifyProc((request, callback) => callback(-3));
+  ses.setCertificateVerifyProc((_request, callback) => callback(-3));
   ses.setDevicePermissionHandler(() => false);
 }
 
@@ -89,17 +89,25 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     try {
-      const cfg = readConfig();
-      testBuild = cfg.testBuild;
-      origin = resolveAppOrigin(cfg.appUrl, { packaged: app.isPackaged, testBuild });
+      if (app.isPackaged) {
+        const frontendDirectory = path.join(process.resourcesPath, "frontend");
+        localFrontend = await startLocalFrontend({ frontendDirectory });
+        origin = new URL(localFrontend.url).origin;
+        testBuild = false;
+      } else {
+        const cfg = readConfig();
+        testBuild = cfg.testBuild;
+        origin = resolveAppOrigin(cfg.appUrl, { packaged: false, testBuild });
+      }
       appUrl = origin + "/";
     } catch (err) {
-      dialog.showErrorBox("KASORA AI can't start", `${err.message}\n\nAsk your administrator for the correct installer.`);
+      dialog.showErrorBox("KASORA AI can't start", err.message + "\n\nRebuild or reinstall the application, then try again.");
       app.quit();
       return;
     }
+
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform === "darwin" ? [{ role: "appMenu" }] : []),
       { role: "editMenu" },
@@ -111,5 +119,6 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
+  app.on("before-quit", () => { if (localFrontend) localFrontend.stop(); });
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }
