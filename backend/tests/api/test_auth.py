@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 from sqlalchemy import select
 
@@ -156,3 +157,43 @@ async def test_business_header_must_match_the_session_business(client):
     own = await client.get("/api/v1/auth/me", headers={"X-Business-Id": me["business"]["id"]})
     other = await client.get("/api/v1/auth/me", headers={"X-Business-Id": "00000000-0000-0000-0000-000000000001"})
     assert own.status_code == 200 and other.status_code == 403
+
+
+async def test_session_business_must_match_the_user_business(env, client):
+    app, factory, _ = env
+    await register(client, email="alpha@acme.test", business_name="Alpha")
+    session_token = client.cookies.get("session")
+
+    async with make_client(app) as second:
+        other = await register(second, email="beta@acme.test", business_name="Beta")
+    assert other.status_code == 201
+    other_business_id = UUID(other.json()["business"]["id"])
+
+    async with factory() as db:
+        session = (await db.execute(select(AuthSession))).scalar_one()
+        session.business_id = other_business_id
+        await db.commit()
+
+    client.cookies.set("session", session_token)
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 401
+
+
+async def test_user_role_must_belong_to_the_session_business(env, client):
+    app, factory, _ = env
+    await register(client, email="alpha@acme.test", business_name="Alpha")
+    async with make_client(app) as second:
+        other = await register(second, email="beta@acme.test", business_name="Beta")
+    assert other.status_code == 201
+    other_business_id = UUID(other.json()["business"]["id"])
+
+    async with factory() as db:
+        user = (await db.execute(select(User).where(User.email == "alpha@acme.test"))).scalar_one()
+        other_admin_role = (await db.execute(
+            select(Role).where(Role.business_id == other_business_id, Role.name == "Administrator")
+        )).scalar_one()
+        user.role_id = other_admin_role.id
+        await db.commit()
+
+    response = await client.get("/api/v1/auth/me")
+    assert response.status_code == 401
