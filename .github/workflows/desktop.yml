@@ -9,6 +9,9 @@ on:
   push:
     branches: [feature/frontend-shell-and-voice-foundation]
     paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    branches: [feature/frontend-shell-and-voice-foundation, chatgpt/ci-quality-gates]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
     inputs:
       app_url:
