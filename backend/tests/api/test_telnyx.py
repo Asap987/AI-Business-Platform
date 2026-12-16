@@ -224,3 +224,89 @@ async def test_webhook_checks_signature_size_and_settles_a_waiting_attempt(env):
         assert waiter.done() and waiter.result() is O.CONFIRMED
     finally:
         reg.forget("attempt-xyz")
+
+
+# ---------------------------------------------------------------- webhook vs the browser Origin (CSRF) check
+# Telnyx calls server-to-server and sends no Origin header, so these use make_client(app, origin=None).
+HOOK = "/api/v1/telephony/telnyx/webhook"
+
+
+async def test_webhook_without_origin_reaches_signature_verification(env):
+    _, factory, _ = env
+    app = create_app(live(), factory)
+    from app.services.telephony.telnyx import get_registry
+    reg = get_registry()
+    waiter = reg.expect("attempt-noorigin")
+    try:
+        body = json.dumps(event("call.bridged", "attempt-noorigin", "evt-noorigin")).encode()
+        async with make_client(app, origin=None) as c:
+            ok = await c.post(HOOK, content=body, headers=sign(body))
+            assert ok.status_code == 200 and ok.json() == {"received": True}      # correctly signed: passes verification
+        assert waiter.done() and waiter.result() is O.CONFIRMED
+    finally:
+        reg.forget("attempt-noorigin")
+
+
+async def test_webhook_without_origin_still_needs_a_valid_signature(env):
+    _, factory, _ = env
+    app = create_app(live(), factory)
+    from app.services.telephony.telnyx import get_registry
+    reg = get_registry()
+    waiter = reg.expect("attempt-badsig")
+    try:
+        body = json.dumps(event("call.bridged", "attempt-badsig", "evt-badsig")).encode()
+        good = sign(body)
+        async with make_client(app, origin=None) as c:
+            # 400 "Invalid signature" (not the Origin check's 403) proves the request reached verification and failed it.
+            cases = {
+                "no signature headers": {},
+                "missing signature": {"telnyx-timestamp": good["telnyx-timestamp"]},
+                "missing timestamp": {"telnyx-signature-ed25519": good["telnyx-signature-ed25519"]},
+                "garbage signature": {**good, "telnyx-signature-ed25519": "AAAA"},
+                "someone else's key": sign(body, key=Ed25519PrivateKey.generate()),
+                "stale timestamp": sign(body, ts=int(time.time()) - 600),
+                "signature for a different body": sign(body + b" "),
+            }
+            for name, headers in cases.items():
+                r = await c.post(HOOK, content=body, headers=headers)
+                assert r.status_code == 400 and r.json() == {"detail": "Invalid signature"}, name
+        assert not waiter.done()                       # nothing was processed before verification succeeded
+    finally:
+        reg.forget("attempt-badsig")
+
+
+async def test_webhook_is_still_off_without_live_telephony_even_without_origin(env):
+    app, _, _ = env
+    body = b"{}"
+    async with make_client(app, origin=None) as c:
+        assert (await c.post(HOOK, content=body, headers=sign(body))).status_code == 404   # reaches the route, which is switched off
+
+
+async def test_ordinary_endpoints_still_enforce_the_origin_check(env):
+    _, factory, _ = env
+    app = create_app(live(), factory)
+    login = {"email": "x@y.test", "password": "whatever-123"}
+    async with make_client(app, origin=None) as no_origin:
+        for path, payload in (("/api/v1/auth/login", login), ("/api/v1/auth/logout", None), ("/api/v1/customers", {})):
+            r = await no_origin.post(path, json=payload)
+            assert r.status_code == 403 and r.json() == {"detail": "Request origin not allowed"}, path
+        assert (await no_origin.put("/api/v1/business/profile", json={})).status_code == 403
+        assert (await no_origin.delete("/api/v1/customers/00000000-0000-0000-0000-000000000000")).status_code == 403
+    async with make_client(app, origin="https://evil.example") as foreign:
+        r = await foreign.post("/api/v1/auth/login", json=login)
+        assert r.status_code == 403 and r.json() == {"detail": "Request origin not allowed"}
+        assert (await foreign.post(HOOK, content=b"{}")).status_code == 400     # the webhook ignores Origin but not the signature
+
+
+async def test_the_exemption_is_exactly_one_path_and_one_method(env):
+    _, factory, _ = env
+    app = create_app(live(), factory)
+    body = b"{}"
+    async with make_client(app, origin=None) as c:
+        for path in (HOOK + "/", HOOK + "x", HOOK + "/extra", "/api/v1/telephony/telnyx", "/api/v1/telephony", "/api/v1/telephony/telnyx/webhook/../../auth/login",
+                     "/telephony/telnyx/webhook", "/API/V1/TELEPHONY/TELNYX/WEBHOOK"):
+            r = await c.post(path, content=body, headers=sign(body))
+            assert r.status_code == 403, path                                   # still guarded by the Origin check
+        for method in ("PUT", "PATCH", "DELETE"):
+            r = await c.request(method, HOOK, content=body, headers=sign(body))
+            assert r.status_code == 403, method                                 # only POST is exempt
