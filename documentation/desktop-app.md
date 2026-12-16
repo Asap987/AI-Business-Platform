@@ -3,9 +3,9 @@
 Folder: `desktop/`. Added 2026-11-27. It is a **thin, locked-down window around the web app** (Electron), not a second copy of the product.
 
 ## Design decisions
-- The web app and the backend stay the single source of truth: accounts, permissions, tenant isolation, the privacy gate and every provider key remain **server-side**. The desktop app holds no API keys, no database, no business data except the browser-style sign-in cookie kept in its own storage.
-- Updates to the product reach desktop users immediately because the window loads the deployed web app. The installer only changes when the shell itself changes.
-- Sign-in cookies live in a separate persistent store (`persist:kasora`). The backend must therefore allow the app's origin exactly as it does for the browser (cookies, CORS/Origin checks). Nothing was changed in the backend for this.
+- The web app and the backend stay the single source of truth: accounts, permissions, tenant isolation, the privacy gate and every provider key remain **server-side**. This phase packages the frontend UI; it does not add an offline database or local customer-record cache.
+- The desktop installer now contains the Next.js standalone frontend and starts it locally. Frontend changes therefore require a new desktop build; they no longer appear immediately from a deployed website.
+- Sign-in cookies live in a separate persistent store (`persist:kasora`). The bundled frontend uses the exact local origin `http://localhost:3000`; the backend must include that origin in its exact CORS and CSRF allowlists. The backend's development default already includes it; production deployments must deliberately configure it if desktop sign-in is required.
 
 ## macOS Monterey compatibility (temporary bridge, updated 2026-12-16)
 
@@ -17,7 +17,7 @@ Folder: `desktop/`. Added 2026-11-27. It is a **thin, locked-down window around 
 - Official references: [Electron 43.10.0 release](https://releases.electronjs.org/release/v43.10.0), [Electron breaking changes](https://www.electronjs.org/docs/latest/breaking-changes/), and [Electron release schedule](https://releases.electronjs.org/schedule).
 
 ## Security rules (all in `desktop/src/security.js`, unit-tested, and checked in a real Electron window under a virtual display)
-- Packaged builds load **https only**; `http` is accepted only for `localhost` in development; no user name or password in the address.
+- Packaged builds load only the bundled frontend on `http://localhost:3000`, bound to `127.0.0.1`; they do not load a remote website. Development mode accepts a configured HTTPS origin or localhost HTTP; no user name or password is accepted in a URL.
 - The page gets no Node, no `require`, no Electron objects (context isolation, sandbox, empty preload).
 - Navigation and popups are limited to the app's own origin, in **every** window (a gap found and fixed during testing: popups first escaped the guard). Other sites open in the normal browser, `https` only. `file:`, `smb:`, `ms-msdt:` and similar links are refused.
 - Permissions: only the **microphone**, only for the app's own pages (test calls). Camera, location, notifications, clipboard, devices are refused. Verified: microphone granted; camera, location and notifications denied.
@@ -26,20 +26,24 @@ Folder: `desktop/`. Added 2026-11-27. It is a **thin, locked-down window around 
 
 ## Installers (added 2026-12-01)
 - **Windows** (x64, `.exe` NSIS) and **macOS** (Intel and Apple silicon, `.dmg`) are built by the GitHub Actions workflow *Desktop installers*, because macOS installers can only be built on a Mac and Windows installers need Windows tooling that is not available in Claude's Linux workspace (a local attempt failed at the Windows step and its output was discarded).
-- With no address given, the workflow makes **TEST builds**: the window title says "TEST BUILD (not for customers)" and the app opens `http://localhost:3000`, so you can try it on one computer with the web app running locally. Only localhost http is accepted in a test build; every other address must be https.
-- With an https address (run it by hand from the Actions tab and fill in `app_url`) it makes a customer build for that address.
-- The workflow runs automatically on pushes to `feature/frontend-shell-and-voice-foundation` that change `desktop/` (or this workflow), and on pull requests targeting `feature/frontend-shell-and-voice-foundation` or `chatgpt/ci-quality-gates` when desktop files change. It can also be run by hand. Download the `.exe` / `.dmg` from the run's **Artifacts**. Pull-request builds are for validation only; nothing is published or released.
+- The workflow builds the frontend in Next.js standalone mode, copies the standalone server and its static assets into the desktop package, and builds the Windows/macOS installer. No deployed website or separate local frontend server is required after installation.
+- The packaged frontend server binds only to `127.0.0.1` and uses the exact browser origin `http://localhost:3000` so it matches the backend's exact-origin policy. If that port is occupied, the desktop app fails closed rather than loading another process.
+- The workflow runs on desktop-related pull requests and can also be run by hand. Download the `.exe` / `.dmg` from the run's **Artifacts**. Pull-request builds are for validation only; nothing is published or released.
 - Unsigned: Windows SmartScreen shows "unknown publisher" (More info > Run anyway); on macOS right-click the app > Open, or allow it in System Settings > Privacy & Security. Do not give unsigned installers to customers.
 - Claude could not start or watch the run itself (its GitHub CLI token is invalid), so whether the first run succeeds is **unknown** until you look at the Actions tab.
 
 ## Build and run
 ```
-cd desktop
+cd frontend
 npm ci
-KASORA_APP_URL=http://localhost:3000 npm start     # development, against the local web app
-npm test                                          # 6 unit tests, no display needed
+npm run build                                    # creates .next/standalone
+cd ../desktop
+npm ci
+npm test
+npm run dist:mac                                 # packages the frontend and builds the DMG
+KASORA_APP_URL=http://localhost:3000 npm start   # development, against the local Next.js dev server
 ```
-Installers: set `appUrl` in `desktop/app-config.json` (https only) or use the manual GitHub Actions workflow **Desktop installers** (`.github/workflows/desktop.yml`), which builds `.exe` (Windows, NSIS) and `.dmg` (macOS) as downloadable artifacts. Nothing is published automatically.
+Installers: use the GitHub Actions workflow **Desktop installers** (`.github/workflows/desktop.yml`), which builds `.exe` (Windows, NSIS) and `.dmg` (macOS) as downloadable artifacts. The workflow builds and packages the frontend automatically. Nothing is published automatically.
 
 ## Verified, and not verified
 - Previous verification was performed on Linux with Electron 45.5.0. The Electron 43.10.0 pin must pass a fresh clean install, the 6 unit tests and packaging checks before it is considered verified.
