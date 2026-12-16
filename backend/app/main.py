@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.v1 import auth, callbacks, cases, customers, dashboard, knowledge, organization, privacy, project, team, usage, voice
 from app.api.v1 import business_profile as business_profile_api
 from app.api.v1 import telephony_webhooks
+from app.api.v1.telephony_webhooks import ORIGIN_EXEMPT_POST_PATH
 from app.api.v1 import settings as settings_api
 from app.core.config import Settings, get_settings
 from app.core.security import RateLimiter
@@ -38,8 +39,9 @@ def create_app(settings: Settings | None = None, session_factory: async_sessionm
     @app.middleware("http")
     async def origin_check(request: Request, call_next):
         """Cross-site request forgery guard for cookie sessions: every state-changing request
-        must come from a configured origin (browsers always send Origin on such requests)."""
-        if request.method in UNSAFE:
+        must come from a configured origin (browsers always send Origin on such requests).
+        The single exception is the signed Telnyx webhook (exact path, POST only): see telephony_webhooks.py."""
+        if request.method in UNSAFE and not (request.method == "POST" and request.url.path == ORIGIN_EXEMPT_POST_PATH):
             origin = request.headers.get("origin")
             if origin is None and request.headers.get("referer"):
                 parts = urlsplit(request.headers["referer"])
