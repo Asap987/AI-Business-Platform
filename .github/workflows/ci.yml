@@ -60,6 +60,10 @@ jobs:
         working-directory: frontend
         run: npm run lint
 
+      - name: TypeScript type check
+        working-directory: frontend
+        run: npx tsc --noEmit
+
       - name: Build frontend
         working-directory: frontend
         env:
