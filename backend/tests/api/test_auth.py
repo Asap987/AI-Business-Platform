@@ -152,7 +152,7 @@ async def test_forgot_password_never_reveals_whether_an_account_exists(client):
 
 
 async def test_session_cannot_be_rebound_to_another_business(env):
-    app, factory, _ = env
+    app, factory, settings = env
     async with make_client(app) as alpha, make_client(app) as beta:
         await register(alpha, email="alpha@example.test", business_name="Alpha")
         await register(beta, email="beta@example.test", business_name="Beta")
@@ -174,10 +174,10 @@ async def test_session_cannot_be_rebound_to_another_business(env):
 
 
 async def test_user_cannot_authenticate_with_another_business_role(env):
-    app, factory, settings = env
+    app, factory, _ = env
     async with make_client(app) as alpha, make_client(app) as beta:
         await register(alpha, email="alpha@example.test", business_name="Alpha")
-        beta_body = (await register(beta, email="beta@example.test", business_name="Beta")).json()
+        await register(beta, email="beta@example.test", business_name="Beta")
         async with factory() as db:
             alpha_user = (await db.execute(select(User).where(User.email == "alpha@example.test"))).scalar_one()
             beta_business = (await db.execute(
