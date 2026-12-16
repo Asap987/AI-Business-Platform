@@ -161,7 +161,9 @@ async def test_session_cannot_be_rebound_to_another_business(env):
             session = (await db.execute(
                 select(AuthSession).where(AuthSession.token_hash == token_digest(token))
             )).scalar_one()
-            beta_business = await db.get(Business, beta_body["business"]["id"])
+            beta_business = (await db.execute(
+                select(Business).where(Business.name == "Beta")
+            )).scalar_one()
             session.business_id = beta_business.id
             await db.commit()
 
@@ -178,9 +180,11 @@ async def test_user_cannot_authenticate_with_another_business_role(env):
         beta_body = (await register(beta, email="beta@example.test", business_name="Beta")).json()
         async with factory() as db:
             alpha_user = (await db.execute(select(User).where(User.email == "alpha@example.test"))).scalar_one()
-            beta_business_id = beta_body["business"]["id"]
+            beta_business = (await db.execute(
+                select(Business).where(Business.name == "Beta")
+            )).scalar_one()
             beta_role = (await db.execute(
-                select(Role).where(Role.business_id == beta_business_id, Role.name == "Administrator")
+                select(Role).where(Role.business_id == beta_business.id, Role.name == "Administrator")
             )).scalar_one()
             alpha_user.role_id = beta_role.id
             await db.commit()
