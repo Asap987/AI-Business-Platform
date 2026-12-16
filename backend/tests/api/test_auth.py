@@ -152,10 +152,10 @@ async def test_forgot_password_never_reveals_whether_an_account_exists(client):
 
 
 async def test_session_cannot_be_rebound_to_another_business(env):
-    app, factory, settings = env
+    app, factory, _ = env
     async with make_client(app) as alpha, make_client(app) as beta:
         await register(alpha, email="alpha@example.test", business_name="Alpha")
-        beta_body = (await register(beta, email="beta@example.test", business_name="Beta")).json()
+        await register(beta, email="beta@example.test", business_name="Beta")
         token = alpha.cookies.get(settings.session_cookie_name)
         async with factory() as db:
             session = (await db.execute(
