@@ -18,12 +18,43 @@
   "build": {
     "appId": "ai.kasora.desktop",
     "productName": "KASORA AI",
-    "directories": { "output": "dist" },
-    "files": ["src/**/*", "assets/**/*", "package.json"],
-    "extraResources": [{ "from": "app-config.json", "to": "app-config.json" }],
-    "win": { "target": ["nsis"] },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
-    "mac": { "category": "public.app-category.business", "target": ["dmg"], "hardenedRuntime": true, "extendInfo": { "NSMicrophoneUsageDescription": "KASORA AI uses the microphone for test calls you start." } },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "app-config.json",
+        "to": "app-config.json"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "category": "public.app-category.business",
+      "target": [
+        "dmg"
+      ],
+      "hardenedRuntime": true,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "KASORA AI uses the microphone for test calls you start."
+      }
+    },
     "publish": null
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }
