@@ -5,7 +5,7 @@ on:
     branches: [feature/frontend-shell-and-voice-foundation, chatgpt/offline-shell-phase1]
     paths: ["desktop/**", "frontend/**", ".github/workflows/desktop.yml"]
   pull_request:
-    branches: [feature/frontend-shell-and-voice-foundation, chatgpt/ci-quality-gates, chatgpt/electron-monterey-compat]
+    branches: [feature/frontend-shell-and-voice-foundation, chatgpt/ci-quality-gates, chatgpt/electron-monterey-compat, chatgpt/offline-shell-phase1]
     paths: ["desktop/**", "frontend/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 permissions:
