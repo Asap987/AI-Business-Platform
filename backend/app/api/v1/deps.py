@@ -52,10 +52,16 @@ async def principal_from_token(db: AsyncSession, token: str | None, settings: Se
     business = await db.get(Business, row.business_id)
     if user is None or business is None or user.status != "active" or business.status != "active":
         raise HTTPException(401, "Not authenticated")
+    # Treat the session, user and role as one tenant-bound identity. These
+    # checks defend against inconsistent rows as well as future code regressions.
+    if user.business_id != row.business_id:
+        raise HTTPException(401, "Not authenticated")
+    role = await db.get(Role, user.role_id)
+    if role is None or role.business_id != row.business_id:
+        raise HTTPException(401, "Not authenticated")
     # The session is bound to one business. A different X-Business-Id is refused, never honoured.
     if requested_business and requested_business.lower() != str(business.id):
         raise HTTPException(403, "You do not have access to that business")
-    role = await db.get(Role, user.role_id)
     return Principal(user=user, role=role, business=business, session=row)
 
 
