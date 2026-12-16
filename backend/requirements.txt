@@ -4,6 +4,7 @@ websockets>=14
 openai>=3.57,<4
 
 # Test tooling
+httpx>=0.27
 pytest>=8
 pytest-asyncio>=0.23
 fastapi>=0.115
