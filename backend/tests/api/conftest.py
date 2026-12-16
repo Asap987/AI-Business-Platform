@@ -1,6 +1,6 @@
 import os
 
-import httpx2 as httpx
+import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
