@@ -1,5 +1,6 @@
 {
   "appUrl": "",
   "testBuild": false,
-  "note": "Set appUrl to your deployed KASORA AI address (https only) before building. Leave empty to require the KASORA_APP_URL environment variable."
+  "note": "Set backendUrl to the HTTPS origin of the deployed Kasora API before creating a customer installer. Use the origin only, without a path. Installed builds read this embedded value; environment variables cannot redirect an installed app. Leave blank for UI-only validation builds.",
+  "backendUrl": ""
 }

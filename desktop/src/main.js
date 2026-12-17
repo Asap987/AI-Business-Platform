@@ -1,10 +1,12 @@
 "use strict";
 const path = require("node:path");
 const fs = require("node:fs");
-const { app, BrowserWindow, Menu, shell, session, dialog } = require("electron");
+const { app, BrowserWindow, Menu, shell, session, dialog, utilityProcess } = require("electron");
 const { resolveAppOrigin, allowNavigation, allowExternalOpen, allowPermission } = require("./security");
 const { loadWindowState, saveWindowState } = require("./state");
 const { startLocalFrontend } = require("./local-server");
+const { readDesktopConfig } = require("./config");
+const { verifyFrontendIntegrity } = require("./frontend-integrity");
 
 const PARTITION = "persist:kasora";
 let win = null;
@@ -12,6 +14,11 @@ let origin = null;
 let appUrl = null;
 let testBuild = false;
 let localFrontend = null;
+let quitCleanup = null;
+let quitting = false;
+
+// Keep Chromium localhost resolution on the same IPv4 loopback address used by the gateway.
+if (app.isPackaged) app.commandLine.appendSwitch("host-resolver-rules", "MAP localhost 127.0.0.1");
 
 function readConfig() {
   if (process.env.KASORA_APP_URL) return { appUrl: process.env.KASORA_APP_URL, testBuild: false };
@@ -60,9 +67,24 @@ function load() {
   if (win && !win.isDestroyed()) win.loadURL(appUrl);
 }
 
+function showLocalError(reason) {
+  if (!win || win.isDestroyed()) return;
+  return win.loadFile(path.join(__dirname, "offline.html"), { query: { reason: String(reason || "The local interface is unavailable.") } });
+}
+
+async function retryLocalFrontend() {
+  if (!localFrontend) return load();
+  try {
+    await localFrontend.restart();
+    load();
+  } catch (error) {
+    await showLocalError(error && error.message ? error.message : "The local interface could not restart.");
+  }
+}
+
 function guardContents(contents) {
   contents.on("will-navigate", (event, url) => {
-    if (url.startsWith("kasora-retry://")) { event.preventDefault(); load(); return; }
+    if (url === "kasora-retry://now") { event.preventDefault(); void retryLocalFrontend(); return; }
     if (!allowNavigation(url, origin)) {
       event.preventDefault();
       if (allowExternalOpen(url)) shell.openExternal(url);
@@ -92,8 +114,17 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     try {
       if (app.isPackaged) {
+        const desktopConfig = readDesktopConfig({ packaged: true, resourcesPath: process.resourcesPath });
         const frontendDirectory = path.join(process.resourcesPath, "frontend");
-        localFrontend = await startLocalFrontend({ frontendDirectory });
+        const manifestPath = path.join(__dirname, "..", "build", "frontend-manifest.json");
+        verifyFrontendIntegrity(frontendDirectory, manifestPath);
+        localFrontend = await startLocalFrontend({
+          frontendDirectory,
+          backendUrl: desktopConfig.backendUrl,
+          packaged: true,
+          utilityProcess,
+          onUnexpectedExit: (code) => { void showLocalError("The bundled interface stopped unexpectedly (exit " + code + "). Restart the local interface to continue."); }
+        });
         origin = new URL(localFrontend.url).origin;
         testBuild = false;
       } else {
@@ -119,6 +150,14 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
-  app.on("before-quit", () => { if (localFrontend) localFrontend.stop(); });
+  app.on("before-quit", (event) => {
+    if (quitting || !localFrontend) return;
+    event.preventDefault();
+    if (!quitCleanup) {
+      quitCleanup = localFrontend.stop()
+        .catch((error) => { dialog.showErrorBox("KASORA AI shutdown", error.message || "The local interface did not stop cleanly."); })
+        .finally(() => { quitting = true; app.quit(); });
+    }
+  });
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }

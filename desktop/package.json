@@ -10,7 +10,8 @@
     "prepare:frontend": "node scripts/package-frontend.js",
     "dist:win": "npm run prepare:frontend && electron-builder --win nsis --x64",
     "dist:mac": "npm run prepare:frontend && electron-builder --mac dmg --x64 --arm64",
-    "pack": "npm run prepare:frontend && electron-builder --dir"
+    "pack": "npm run prepare:frontend && electron-builder --dir",
+    "verify:packaged": "node scripts/verify-packaged-frontend.js dist"
   },
   "devDependencies": {
     "electron": "43.10.0",
@@ -25,16 +26,23 @@
     "files": [
       "src/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "build/frontend-manifest.json"
     ],
     "extraResources": [
       {
         "from": "build/frontend",
         "to": "frontend"
+      },
+      {
+        "from": "app-config.json",
+        "to": "app-config.json"
       }
     ],
     "win": {
-      "target": ["nsis"]
+      "target": [
+        "nsis"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -43,13 +51,22 @@
     },
     "mac": {
       "category": "public.app-category.business",
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "hardenedRuntime": true,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "KASORA AI uses the microphone for test calls you start."
       }
     },
-    "publish": null
+    "publish": null,
+    "afterPack": "./scripts/after-pack-copy-frontend.js",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true
+    }
   },
   "engines": {
     "node": ">=22.12.0"
