@@ -7,11 +7,12 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
-    "prepare:frontend": "node scripts/package-frontend.js",
+    "prepare:frontend": "npm run prepare:icons && node scripts/package-frontend.js",
     "dist:win": "npm run prepare:frontend && electron-builder --win nsis --x64",
     "dist:mac": "npm run prepare:frontend && electron-builder --mac dmg --x64 --arm64",
     "pack": "npm run prepare:frontend && electron-builder --dir",
-    "verify:packaged": "node scripts/verify-packaged-frontend.js dist"
+    "verify:packaged": "node scripts/verify-packaged-frontend.js dist",
+    "prepare:icons": "python scripts/generate-icons.py"
   },
   "devDependencies": {
     "electron": "43.10.0",
