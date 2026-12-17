@@ -43,6 +43,11 @@ A second CI check searches the built installer output for the packaged standalon
 - The page has no Node or Electron API exposure: context isolation, sandboxing, disabled Node integration and the empty preload remain enabled.
 - Navigation and popups remain restricted to the application origin. The microphone is the only requested media permission.
 
+
+## Desktop icon shape
+
+The Windows ICO and macOS ICNS are generated from the official `frontend/public/kasora-logo.png` artwork. The generator preserves the supplied navy hub-and-nodes symbol and cream background, adds an antialiased 22.5% rounded-square mask with transparent outer corners, and verifies the corner transparency and opaque centre after writing both icon formats. The in-app mark uses a matching 23% CSS radius. The logo artwork itself is not redrawn or stretched.
+
 ## Build
 
 \`\`\`bash
