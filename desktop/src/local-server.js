@@ -1,115 +1,202 @@
 "use strict";
-
 const fs = require("node:fs");
-const path = require("node:path");
+const net = require("node:net");
 const http = require("node:http");
-const { spawn } = require("node:child_process");
-
+const path = require("node:path");
+const { createGatewayServer } = require("./gateway");
 const LOCAL_PORT = 3000;
 const LOCAL_HOST = "127.0.0.1";
-const SAFE_ENV_KEYS = [
-  "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "SystemRoot", "WINDIR",
-  "APPDATA", "LOCALAPPDATA", "USERPROFILE", "LANG", "LC_ALL",
-];
+const APP_HOSTNAME = "localhost";
+const SAFE_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "TMP", "TEMP", "SystemRoot", "WINDIR", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "LANG", "LC_ALL"];
 
-function resolveServerEntry(frontendDirectory) {
-  const entry = path.resolve(frontendDirectory, "server.js");
-  if (!fs.existsSync(entry) || !fs.statSync(entry).isFile()) {
-    throw new Error("The packaged Kasora frontend is missing server.js. Rebuild the desktop package.");
-  }
+function resolveServerEntry(directory) {
+  const entry = path.resolve(directory, "server.js");
+  if (!fs.existsSync(entry) || !fs.statSync(entry).isFile()) throw new Error("The packaged Kasora frontend is missing server.js. Rebuild the desktop package.");
+  if (!fs.existsSync(path.join(directory, "node_modules", "next", "package.json"))) throw new Error("The packaged Kasora frontend is missing its Next.js runtime dependencies. Rebuild the desktop package.");
   return entry;
 }
-
 function getLocalFrontendUrl(port = LOCAL_PORT) {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error("The local Kasora port is invalid.");
-  }
-  return "http://localhost:" + port;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("The local Kasora port is invalid.");
+  return "http://" + APP_HOSTNAME + ":" + port;
 }
-
-function probe(url) {
-  return new Promise((resolve) => {
-    const request = http.get(url, (response) => {
-      response.resume();
-      resolve(response.statusCode >= 200 && response.statusCode < 400);
+function reservePort(host = LOCAL_HOST) {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, host, () => {
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        server.close(() => reject(new Error("Could not reserve an internal Kasora frontend port.")));
+        return;
+      }
+      const port = address.port;
+      server.close((error) => error ? reject(error) : resolve(port));
     });
-    request.setTimeout(1000, () => request.destroy());
-    request.once("error", () => resolve(false));
   });
 }
-
+function waitForUtilityReady(child, expectedPort, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.removeListener("message", onMessage);
+      child.removeListener("exit", onExit);
+      child.removeListener("error", onError);
+      error ? reject(error) : resolve();
+    };
+    const onMessage = (message) => {
+      if (!message || message.type !== "kasora-next-ready") return;
+      if (message.port !== expectedPort || message.address !== LOCAL_HOST) {
+        finish(new Error("The bundled Kasora frontend reported an unexpected listening address."));
+        return;
+      }
+      finish();
+    };
+    const onExit = (code) => {
+      child.__kasoraExited = true;
+      finish(new Error("The bundled Kasora frontend stopped before startup completed (exit " + code + ")."));
+    };
+    const onError = () => finish(new Error("The bundled Kasora frontend utility process could not start."));
+    child.on("message", onMessage);
+    child.once("exit", onExit);
+    child.once("error", onError);
+    const timer = setTimeout(() => finish(new Error("The bundled Kasora frontend did not start within the allowed time.")), timeoutMs);
+  });
+}
+function waitForExit(child, timeoutMs = 5000) {
+  if (!child || child.__kasoraExited) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.removeListener("exit", finish);
+      child.__kasoraExited = true;
+      resolve(true);
+    };
+    child.once("exit", finish);
+    const timer = setTimeout(() => {
+      if (settled) return;
+      child.removeListener("exit", finish);
+      resolve(false);
+    }, timeoutMs);
+    try { child.kill(); } catch { finish(); }
+  });
+}
+function probeFrontend(port, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  return new Promise((resolve, reject) => {
+    let lastError = null;
+    const attempt = () => {
+      if (Date.now() >= deadline) return reject(new Error(lastError ? "The bundled Kasora login route did not become healthy: " + lastError.message : "The bundled Kasora login route did not become healthy."));
+      const request = http.get("http://" + LOCAL_HOST + ":" + port + "/login", (response) => {
+        const status = response.statusCode || 500;
+        response.resume();
+        if (status >= 200 && status < 400) return resolve();
+        lastError = new Error("The login route returned HTTP " + status + ".");
+        setTimeout(attempt, 150);
+      });
+      request.setTimeout(1000, () => request.destroy(new Error("frontend probe timeout")));
+      request.once("error", (error) => { lastError = error; setTimeout(attempt, 150); });
+    };
+    attempt();
+  });
+}
 async function startLocalFrontend(options = {}) {
   const frontendDirectory = path.resolve(options.frontendDirectory || "");
   const serverEntry = resolveServerEntry(frontendDirectory);
-  const launcherEntry = path.join(__dirname, "next-server-launcher.js");
-  const executablePath = options.executablePath || process.execPath;
+  const launcherEntry = options.launcherEntry || path.join(__dirname, "next-server-launcher.js");
   const parentEnv = options.env || process.env;
   const timeoutMs = options.timeoutMs || 30000;
-  const port = options.port || LOCAL_PORT;
-  const url = getLocalFrontendUrl(port);
-  const childEnv = {};
-  for (const key of SAFE_ENV_KEYS) {
-    if (parentEnv[key] !== undefined) childEnv[key] = parentEnv[key];
-  }
-  Object.assign(childEnv, {
-    ELECTRON_RUN_AS_NODE: "1",
-    NODE_ENV: "production",
-    HOSTNAME: LOCAL_HOST,
-    PORT: String(port),
-    NEXT_TELEMETRY_DISABLED: "1",
-  });
+  const port = options.port === undefined ? LOCAL_PORT : options.port;
+  const utilityProcess = options.utilityProcess || require("electron").utilityProcess;
+  const makeGateway = options.createGatewayServer || createGatewayServer;
+  const checkFrontend = options.probeFrontend || probeFrontend;
+  if (!utilityProcess || typeof utilityProcess.fork !== "function") throw new Error("This Electron build does not provide utilityProcess support.");
 
-  const child = spawn(executablePath, [launcherEntry, serverEntry], {
-    cwd: frontendDirectory,
-    env: childEnv,
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
-    windowsHide: true,
-  });
+  let currentChild = null;
+  let currentPort = null;
+  let stopping = false;
+  let restarting = false;
+  let restartPromise = null;
+  let gateway = null;
 
-  try {
-    await new Promise((resolve, reject) => {
-      let settled = false;
-      const finish = (error) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        child.removeListener("error", onError);
-        child.removeListener("exit", onExit);
-        child.removeListener("message", onMessage);
-        error ? reject(error) : resolve();
-      };
-      const onError = (error) => finish(new Error("Could not start the bundled Kasora frontend: " + error.message));
-      const onExit = (code, signal) => finish(new Error("The bundled Kasora frontend stopped before it became ready (code " + code + ", signal " + signal + "). Port " + port + " may already be in use."));
-      const onMessage = async (message) => {
-        if (!message || message.type !== "kasora-frontend-ready" || message.port !== port || message.address !== LOCAL_HOST) return;
-        if (await probe("http://" + LOCAL_HOST + ":" + port + "/login")) finish();
-        else finish(new Error("The bundled Kasora frontend reported ready but did not answer its health check."));
-      };
-      child.once("error", onError);
-      child.once("exit", onExit);
-      child.on("message", onMessage);
-      const timeout = setTimeout(() => finish(new Error("The bundled Kasora frontend did not become ready within " + timeoutMs + "ms.")), timeoutMs);
+  async function launchFrontend() {
+    const internalPort = await reservePort(LOCAL_HOST);
+    const childEnv = {};
+    for (const key of SAFE_ENV_KEYS) if (parentEnv[key] !== undefined) childEnv[key] = parentEnv[key];
+    Object.assign(childEnv, { NODE_ENV: "production", HOSTNAME: LOCAL_HOST, PORT: String(internalPort), NEXT_TELEMETRY_DISABLED: "1" });
+    const child = utilityProcess.fork(launcherEntry, [serverEntry], {
+      cwd: frontendDirectory, env: childEnv, stdio: "ignore", serviceName: "Kasora bundled frontend"
     });
+    child.once("exit", (code) => {
+      child.__kasoraExited = true;
+      if (currentChild !== child) return;
+      currentChild = null;
+      currentPort = null;
+      if (gateway) gateway.setFrontendPort(null);
+      if (!stopping && !restarting && typeof options.onUnexpectedExit === "function") options.onUnexpectedExit(code);
+    });
+    try {
+      await waitForUtilityReady(child, internalPort, timeoutMs);
+      await checkFrontend(internalPort);
+      if (child.__kasoraExited) throw new Error("The bundled Kasora frontend stopped during its health check.");
+    } catch (error) {
+      const stopped = await waitForExit(child, 3000);
+      if (!stopped) throw new Error(error.message + " The frontend utility process did not stop cleanly.");
+      throw error;
+    }
+    currentChild = child;
+    currentPort = internalPort;
+    if (gateway) gateway.setFrontendPort(internalPort);
+  }
+
+  await launchFrontend();
+  try {
+    gateway = makeGateway({
+      backendUrl: options.backendUrl || null, packaged: options.packaged === true,
+      frontendHost: LOCAL_HOST, frontendPort: currentPort,
+      listenHost: LOCAL_HOST, listenPort: port, appHostname: APP_HOSTNAME
+    });
+    const listening = await gateway.listen();
+    return {
+      url: listening.url,
+      origin: listening.origin || listening.url.replace(/\/$/, ""),
+      async restart() {
+        if (stopping) throw new Error("The Kasora desktop application is shutting down.");
+        if (restartPromise) return restartPromise;
+        restarting = true;
+        restartPromise = (async () => {
+          const previous = currentChild;
+          currentChild = null;
+          currentPort = null;
+          gateway.setFrontendPort(null);
+          const stopped = await waitForExit(previous);
+          if (!stopped) throw new Error("Kasora could not stop the previous frontend process safely. Close and reopen the application.");
+          await launchFrontend();
+        })();
+        try { await restartPromise; }
+        finally { restarting = false; restartPromise = null; }
+      },
+      async stop() {
+        if (stopping) return;
+        stopping = true;
+        await gateway.close();
+        const child = currentChild;
+        currentChild = null;
+        currentPort = null;
+        const stopped = await waitForExit(child);
+        if (!stopped) throw new Error("Kasora's local frontend process did not stop cleanly.");
+      }
+    };
   } catch (error) {
-    child.kill();
+    stopping = true;
+    const stopped = await waitForExit(currentChild);
+    if (!stopped) throw new Error(error.message + " The frontend utility process did not stop cleanly.");
     throw error;
   }
-
-  return {
-    url,
-    stop() {
-      if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
-      return new Promise((resolve) => {
-        const timer = setTimeout(resolve, 3000);
-        timer.unref();
-        child.once("exit", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-        child.kill();
-      });
-    },
-  };
 }
-
-module.exports = { LOCAL_PORT, resolveServerEntry, getLocalFrontendUrl, startLocalFrontend };
+module.exports = { LOCAL_PORT, LOCAL_HOST, resolveServerEntry, getLocalFrontendUrl, reservePort, waitForUtilityReady, waitForExit, probeFrontend, startLocalFrontend };
