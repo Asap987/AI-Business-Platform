@@ -11,6 +11,7 @@ test("frontend manifest requires Next runtime and detects added or altered files
   const frontend = path.join(root, "frontend");
   fs.mkdirSync(path.join(frontend, "node_modules", "next"), { recursive: true });
   fs.writeFileSync(path.join(frontend, "server.js"), "module.exports=true;");
+  fs.writeFileSync(path.join(frontend, "kasora-next-server-launcher.js"), "// launcher");
   fs.writeFileSync(path.join(frontend, "node_modules", "next", "package.json"), "{}");
   const manifest = path.join(root, "manifest.json");
   try {

@@ -15,6 +15,11 @@ function resolveServerEntry(directory) {
   if (!fs.existsSync(path.join(directory, "node_modules", "next", "package.json"))) throw new Error("The packaged Kasora frontend is missing its Next.js runtime dependencies. Rebuild the desktop package.");
   return entry;
 }
+function resolveLauncherEntry(directory) {
+  const entry = path.resolve(directory, "kasora-next-server-launcher.js");
+  if (!fs.existsSync(entry) || !fs.statSync(entry).isFile()) throw new Error("The packaged Kasora utility-process launcher is missing from the application resources. Rebuild the desktop package.");
+  return entry;
+}
 function getLocalFrontendUrl(port = LOCAL_PORT) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("The local Kasora port is invalid.");
   return "http://" + APP_HOSTNAME + ":" + port;
@@ -108,7 +113,7 @@ function probeFrontend(port, timeoutMs = 8000) {
 async function startLocalFrontend(options = {}) {
   const frontendDirectory = path.resolve(options.frontendDirectory || "");
   const serverEntry = resolveServerEntry(frontendDirectory);
-  const launcherEntry = options.launcherEntry || path.join(__dirname, "next-server-launcher.js");
+  const launcherEntry = options.launcherEntry || resolveLauncherEntry(frontendDirectory);
   const parentEnv = options.env || process.env;
   const timeoutMs = options.timeoutMs || 30000;
   const port = options.port === undefined ? LOCAL_PORT : options.port;
@@ -199,4 +204,4 @@ async function startLocalFrontend(options = {}) {
     throw error;
   }
 }
-module.exports = { LOCAL_PORT, LOCAL_HOST, resolveServerEntry, getLocalFrontendUrl, reservePort, waitForUtilityReady, waitForExit, probeFrontend, startLocalFrontend };
+module.exports = { LOCAL_PORT, LOCAL_HOST, resolveServerEntry, resolveLauncherEntry, getLocalFrontendUrl, reservePort, waitForUtilityReady, waitForExit, probeFrontend, startLocalFrontend };

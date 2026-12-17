@@ -5,12 +5,13 @@ const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { resolveServerEntry, getLocalFrontendUrl, startLocalFrontend } = require("../src/local-server");
+const { resolveServerEntry, resolveLauncherEntry, getLocalFrontendUrl, startLocalFrontend } = require("../src/local-server");
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kasora-frontend-"));
   fs.mkdirSync(path.join(dir, "node_modules", "next"), { recursive: true });
   fs.writeFileSync(path.join(dir, "server.js"), "// fixture");
+  fs.writeFileSync(path.join(dir, "kasora-next-server-launcher.js"), "// utility launcher fixture");
   fs.writeFileSync(path.join(dir, "node_modules", "next", "package.json"), "{}");
   return dir;
 }
@@ -55,8 +56,12 @@ test("requires standalone server and the installed Next runtime dependency", () 
   const dir = fixture();
   try {
     assert.equal(resolveServerEntry(dir), path.join(dir, "server.js"));
+    assert.equal(resolveLauncherEntry(dir), path.join(dir, "kasora-next-server-launcher.js"));
     fs.rmSync(path.join(dir, "node_modules"), { recursive: true, force: true });
     assert.throws(() => resolveServerEntry(dir), /runtime dependencies/);
+    fs.mkdirSync(path.join(dir, "node_modules", "next"), { recursive: true });
+    fs.rmSync(path.join(dir, "kasora-next-server-launcher.js"));
+    assert.throws(() => resolveLauncherEntry(dir), /utility-process launcher/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test("keeps the fixed public app origin for backend Origin checks", () => {

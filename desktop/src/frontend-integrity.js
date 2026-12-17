@@ -18,7 +18,7 @@ function createFrontendManifest(frontendDirectory) {
   const root = path.resolve(frontendDirectory);
   if (!fs.statSync(root).isDirectory()) throw new Error("The standalone frontend directory is missing.");
   const files = collectFiles(root);
-  if (!files.includes("server.js") || !files.includes("node_modules/next/package.json")) throw new Error("The standalone frontend is incomplete: server.js or its Next.js runtime is missing.");
+  if (!files.includes("server.js") || !files.includes("node_modules/next/package.json") || !files.includes("kasora-next-server-launcher.js")) throw new Error("The standalone frontend is incomplete: server.js, its Next.js runtime or the utility-process launcher is missing.");
   return { version: 1, files: files.map((relative) => {
     const bytes = fs.readFileSync(path.join(root, relative));
     return { path: relative, size: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex") };

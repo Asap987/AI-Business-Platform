@@ -25,6 +25,9 @@ for (const pair of [
     fs.cpSync(pair[0], pair[1], { recursive: true, force: true, dereference: true });
   }
 }
+// utilityProcess.fork needs a real filesystem entry point; bundle it beside the
+// standalone server instead of trying to launch a script from app.asar.
+fs.copyFileSync(path.join(desktop, "src", "next-server-launcher.js"), path.join(output, "kasora-next-server-launcher.js"));
 const manifest = createFrontendManifest(output);
 fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });

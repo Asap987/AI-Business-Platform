@@ -13,7 +13,7 @@ function findFrontends(directory, depth = 0, found = []) {
   if (depth > 9) return found;
   let entries;
   try { entries = fs.readdirSync(directory, { withFileTypes: true }); } catch { return found; }
-  if (fs.existsSync(path.join(directory, "server.js")) && fs.existsSync(path.join(directory, "node_modules", "next", "package.json"))) {
+  if (fs.existsSync(path.join(directory, "server.js")) && fs.existsSync(path.join(directory, "node_modules", "next", "package.json")) && fs.existsSync(path.join(directory, "kasora-next-server-launcher.js"))) {
     found.push(directory);
     return found;
   }
@@ -83,7 +83,7 @@ async function smoke(frontend) {
 }
 (async () => {
   const frontends = findFrontends(root);
-  if (!frontends.length) throw new Error("No packaged frontend with server.js and Next.js runtime dependencies was found under " + root);
+  if (!frontends.length) throw new Error("No packaged frontend with server.js, Next.js runtime dependencies and the utility launcher was found under " + root);
   for (const frontend of frontends) await smoke(frontend);
   console.log("Verified " + frontends.length + " packaged frontend resource set(s).");
 })().catch((error) => {
