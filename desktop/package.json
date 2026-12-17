@@ -41,12 +41,15 @@
     "win": {
       "target": [
         "nsis"
-      ]
+      ],
+      "icon": "assets/kasora.ico"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "assets/kasora.ico",
+      "uninstallerIcon": "assets/kasora.ico"
     },
     "mac": {
       "category": "public.app-category.business",
@@ -56,7 +59,8 @@
       "hardenedRuntime": true,
       "extendInfo": {
         "NSMicrophoneUsageDescription": "KASORA AI uses the microphone for test calls you start."
-      }
+      },
+      "icon": "assets/kasora.icns"
     },
     "publish": null,
     "afterPack": "./scripts/after-pack-copy-frontend.js",
