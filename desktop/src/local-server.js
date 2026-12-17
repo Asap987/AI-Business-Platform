@@ -39,6 +39,26 @@ function reservePort(host = LOCAL_HOST) {
     });
   });
 }
+function captureChildOutput(child) {
+  child.__kasoraOutputTail = "";
+  for (const stream of [child.stdout, child.stderr]) {
+    if (!stream || typeof stream.on !== "function") continue;
+    stream.on("data", (chunk) => {
+      child.__kasoraOutputTail = (child.__kasoraOutputTail + Buffer.from(chunk).toString("utf8")).slice(-4096);
+    });
+  }
+}
+function childDiagnostic(child) {
+  const raw = String(child && child.__kasoraOutputTail || "");
+  if (!raw.trim()) return "";
+  const safe = raw
+    .replace(/\x1b\[[0-9;]*m/g, "")
+    .replace(/(authorization|cookie|access[_-]?token|refresh[_-]?token|password|secret|api[_-]?key)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ")
+    .trim()
+    .slice(-1200);
+  return safe ? "\nDiagnostic output (last 1,200 characters):\n" + safe : "";
+}
 function waitForUtilityReady(child, expectedPort, timeoutMs) {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -61,13 +81,13 @@ function waitForUtilityReady(child, expectedPort, timeoutMs) {
     };
     const onExit = (code) => {
       child.__kasoraExited = true;
-      finish(new Error("The bundled Kasora frontend stopped before startup completed (exit " + code + ")."));
+      finish(new Error("The bundled Kasora frontend stopped before startup completed (exit " + code + ")." + childDiagnostic(child)));
     };
-    const onError = () => finish(new Error("The bundled Kasora frontend utility process could not start."));
+    const onError = () => finish(new Error("The bundled Kasora frontend utility process could not start." + childDiagnostic(child)));
     child.on("message", onMessage);
     child.once("exit", onExit);
     child.once("error", onError);
-    const timer = setTimeout(() => finish(new Error("The bundled Kasora frontend did not start within the allowed time.")), timeoutMs);
+    const timer = setTimeout(() => finish(new Error("The bundled Kasora frontend did not start within the allowed time." + childDiagnostic(child))), timeoutMs);
   });
 }
 function waitForExit(child, timeoutMs = 5000) {
@@ -135,20 +155,21 @@ async function startLocalFrontend(options = {}) {
     for (const key of SAFE_ENV_KEYS) if (parentEnv[key] !== undefined) childEnv[key] = parentEnv[key];
     Object.assign(childEnv, { NODE_ENV: "production", HOSTNAME: LOCAL_HOST, PORT: String(internalPort), NEXT_TELEMETRY_DISABLED: "1" });
     const child = utilityProcess.fork(launcherEntry, [serverEntry], {
-      cwd: frontendDirectory, env: childEnv, stdio: "ignore", serviceName: "Kasora bundled frontend"
+      cwd: frontendDirectory, env: childEnv, stdio: "pipe", serviceName: "Kasora bundled frontend"
     });
+    captureChildOutput(child);
     child.once("exit", (code) => {
       child.__kasoraExited = true;
       if (currentChild !== child) return;
       currentChild = null;
       currentPort = null;
       if (gateway) gateway.setFrontendPort(null);
-      if (!stopping && !restarting && typeof options.onUnexpectedExit === "function") options.onUnexpectedExit(code);
+      if (!stopping && !restarting && typeof options.onUnexpectedExit === "function") options.onUnexpectedExit(code, childDiagnostic(child));
     });
     try {
       await waitForUtilityReady(child, internalPort, timeoutMs);
       await checkFrontend(internalPort);
-      if (child.__kasoraExited) throw new Error("The bundled Kasora frontend stopped during its health check.");
+      if (child.__kasoraExited) throw new Error("The bundled Kasora frontend stopped during its health check." + childDiagnostic(child));
     } catch (error) {
       const stopped = await waitForExit(child, 3000);
       if (!stopped) throw new Error(error.message + " The frontend utility process did not stop cleanly.");
@@ -204,4 +225,4 @@ async function startLocalFrontend(options = {}) {
     throw error;
   }
 }
-module.exports = { LOCAL_PORT, LOCAL_HOST, resolveServerEntry, resolveLauncherEntry, getLocalFrontendUrl, reservePort, waitForUtilityReady, waitForExit, probeFrontend, startLocalFrontend };
+module.exports = { LOCAL_PORT, LOCAL_HOST, resolveServerEntry, resolveLauncherEntry, getLocalFrontendUrl, reservePort, captureChildOutput, childDiagnostic, waitForUtilityReady, waitForExit, probeFrontend, startLocalFrontend };

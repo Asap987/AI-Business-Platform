@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -15,7 +16,7 @@ function fixture() {
   fs.writeFileSync(path.join(dir, "node_modules", "next", "package.json"), "{}");
   return dir;
 }
-function utility(ready = true) {
+function utility(ready = true, earlyExit = false) {
   const children = [];
   const calls = [];
   return {
@@ -23,12 +24,15 @@ function utility(ready = true) {
     fork(modulePath, args, options) {
       calls.push({ modulePath, args, options });
       const child = new EventEmitter();
+      child.stdout = new PassThrough();
+      child.stderr = new PassThrough();
       child.kill = () => {
         if (!child.__kasoraExited) setImmediate(() => child.emit("exit", 0));
         return true;
       };
       children.push(child);
-      if (ready) setImmediate(() => child.emit("message", { type: "kasora-next-ready", port: Number(options.env.PORT), address: "127.0.0.1" }));
+      if (earlyExit) setImmediate(() => { child.stderr.write("Error: Cannot find module next"); child.emit("exit", 1); });
+      else if (ready) setImmediate(() => child.emit("message", { type: "kasora-next-ready", port: Number(options.env.PORT), address: "127.0.0.1" }));
       return child;
     }
   };
@@ -109,6 +113,19 @@ test("startup fails closed if the utility process never reports readiness", asyn
       createGatewayServer: gateway.create.bind(gateway), probeFrontend: async () => {}, timeoutMs: 20
     }), /did not start within/);
     assert.equal(child.children[0].__kasoraExited, true);
+    assert.equal(gateway.instances.length, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("startup errors include bounded utility-process diagnostics", async () => {
+  const dir = fixture();
+  const child = utility(false, true);
+  const gateway = gatewayFactory();
+  try {
+    await assert.rejects(startLocalFrontend({
+      frontendDirectory: dir, utilityProcess: child,
+      createGatewayServer: gateway.create.bind(gateway), probeFrontend: async () => {}, timeoutMs: 1000
+    }), /Cannot find module next/);
     assert.equal(gateway.instances.length, 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

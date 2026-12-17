@@ -123,7 +123,7 @@ if (!app.requestSingleInstanceLock()) {
           backendUrl: desktopConfig.backendUrl,
           packaged: true,
           utilityProcess,
-          onUnexpectedExit: (code) => { void showLocalError("The bundled interface stopped unexpectedly (exit " + code + "). Restart the local interface to continue."); }
+          onUnexpectedExit: (code, diagnostic) => { void showLocalError("The bundled interface stopped unexpectedly (exit " + code + "). Restart the local interface to continue." + (diagnostic ? "\n\n" + diagnostic : "")); }
         });
         origin = new URL(localFrontend.url).origin;
         testBuild = false;
