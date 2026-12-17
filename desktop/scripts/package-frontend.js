@@ -7,7 +7,7 @@ const desktop = path.resolve(__dirname, "..");
 const frontend = path.resolve(desktop, "..", "frontend");
 const standalone = path.join(frontend, ".next", "standalone");
 const output = path.join(desktop, "build", "frontend");
-const manifestPath = path.join(desktop, "build", "frontend-manifest.json");
+const manifestPath = path.join(desktop, "assets", "frontend-manifest.json");
 
 if (!fs.existsSync(path.join(standalone, "server.js"))) {
   throw new Error("Next.js standalone output is missing. Run npm ci and npm run build in frontend first.");
@@ -26,5 +26,6 @@ for (const pair of [
   }
 }
 const manifest = createFrontendManifest(output);
+fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
 console.log("Packaged standalone Kasora frontend (" + manifest.files.length + " files) at " + output);

@@ -7,7 +7,7 @@ const { spawn } = require("node:child_process");
 const { verifyFrontendIntegrity } = require("../src/frontend-integrity");
 
 const root = path.resolve(process.argv[2] || path.join(__dirname, "..", "dist"));
-const manifest = path.join(__dirname, "..", "build", "frontend-manifest.json");
+const manifest = path.join(__dirname, "..", "assets", "frontend-manifest.json");
 
 function findFrontends(directory, depth = 0, found = []) {
   if (depth > 9) return found;

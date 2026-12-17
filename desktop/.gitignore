@@ -1,3 +1,6 @@
 node_modules/
 dist/
 build/
+
+# Generated during packaging; this copy is embedded in the desktop app.
+assets/frontend-manifest.json

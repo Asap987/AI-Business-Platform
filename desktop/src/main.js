@@ -116,7 +116,7 @@ if (!app.requestSingleInstanceLock()) {
       if (app.isPackaged) {
         const desktopConfig = readDesktopConfig({ packaged: true, resourcesPath: process.resourcesPath });
         const frontendDirectory = path.join(process.resourcesPath, "frontend");
-        const manifestPath = path.join(__dirname, "..", "build", "frontend-manifest.json");
+        const manifestPath = path.join(__dirname, "..", "assets", "frontend-manifest.json");
         verifyFrontendIntegrity(frontendDirectory, manifestPath);
         localFrontend = await startLocalFrontend({
           frontendDirectory,

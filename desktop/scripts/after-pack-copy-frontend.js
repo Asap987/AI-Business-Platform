@@ -6,7 +6,7 @@ const { verifyFrontendIntegrity } = require("../src/frontend-integrity");
 exports.default = async function afterPack(context) {
   const desktop = path.resolve(__dirname, "..");
   const source = path.join(desktop, "build", "frontend");
-  const manifest = path.join(desktop, "build", "frontend-manifest.json");
+  const manifest = path.join(desktop, "assets", "frontend-manifest.json");
   const mac = context.electronPlatformName === "darwin";
   const resources = mac
     ? path.join(context.appOutDir, "Contents", "Resources")
