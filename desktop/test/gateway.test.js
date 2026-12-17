@@ -53,7 +53,7 @@ test("API proxy preserves Origin and session cookie and relays Set-Cookie", asyn
   const backend = http.createServer((req, res) => {
     observed = { origin: req.headers.origin, cookie: req.headers.cookie, path: req.url };
     res.writeHead(200, { "Set-Cookie": "session=rotated; HttpOnly; Secure; SameSite=Lax; Path=/" });
-    res.end("{\\"ok\\":true}");
+    res.end('{"ok":true}');
   });
   const backendPort = await listen(backend);
   const gateway = createGatewayServer({ backendUrl: "http://127.0.0.1:" + backendPort, listenPort: 0 });
