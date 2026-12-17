@@ -3,6 +3,7 @@
 import { CircleHelp, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
+import { KasoraMark } from "@/components/brand/KasoraMark";
 import { GlobalSearch } from "@/components/layout/GlobalSearch";
 import { NotificationsMenu } from "@/components/layout/NotificationsMenu";
 import { UserMenu } from "@/components/layout/UserMenu";
@@ -49,8 +50,11 @@ export function Topbar({ sidebarCollapsed, onToggleSidebar, onOpenMobileNav, not
         </Tooltip>
       </div>
 
-      <div className="min-w-0 flex-1">
-        <Breadcrumbs />
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <KasoraMark className="size-8 shrink-0" animated title="KASORA AI" />
+        <div className="min-w-0 flex-1">
+          <Breadcrumbs />
+        </div>
       </div>
 
       <div className="flex items-center gap-1 sm:gap-2">

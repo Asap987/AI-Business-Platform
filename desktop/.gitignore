@@ -1,2 +1,10 @@
 node_modules/
 dist/
+build/
+
+# Generated during packaging; this copy is embedded in the desktop app.
+assets/frontend-manifest.json
+
+# Generated from frontend/public/kasora-logo.webp during desktop packaging.
+assets/kasora.ico
+assets/kasora.icns

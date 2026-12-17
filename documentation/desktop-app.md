@@ -1,57 +1,93 @@
-# KASORA AI desktop app (Windows and macOS) — status
+# KASORA AI desktop application
 
-Folder: `desktop/`. Added 2026-11-27. It is a **thin, locked-down window around the web app** (Electron), not a second copy of the product.
+## Current scope
 
-## Design decisions
-- The web app and the backend stay the single source of truth: accounts, permissions, tenant isolation, the privacy gate and every provider key remain **server-side**. The desktop app holds no API keys, no database, no business data except the browser-style sign-in cookie kept in its own storage.
-- Updates to the product reach desktop users immediately because the window loads the deployed web app. The installer only changes when the shell itself changes.
-- Sign-in cookies live in a separate persistent store (`persist:kasora`). The backend must therefore allow the app's origin exactly as it does for the browser (cookies, CORS/Origin checks). Nothing was changed in the backend for this.
+The desktop installer contains the Next.js standalone frontend. The desktop application can render its interface without a deployed website or a separately running development server. This is a **packaged UI shell**, not a complete offline product: login, account/session checks, business records, AI, voice calls, telephony, integrations and cloud synchronization still require the configured Kasora backend and an internet connection.
 
-## macOS Monterey compatibility (temporary bridge, updated 2026-12-16)
+No local customer-record database, offline write queue or background synchronization is included in this phase.
 
-- The desktop shell is pinned to **Electron 43.10.0**, the newest stable release on the Electron 43 maintenance line as of 2026-12-16. Electron 44 and later require macOS 13 (Ventura) or later; Electron 43 is the final major line that can run on macOS 12 (Monterey).
-- This is a **temporary compatibility bridge**. Electron 43 is scheduled to reach end of support on **2027-01-05**. Do not treat this version as a long-term supported customer desktop platform. Before that date, move the development/packaging environment to macOS 13 or later and adopt a currently supported Electron major, or establish another supported platform plan.
-- Desktop development and packaging require **Node.js >=22.12.0**. The `engines` field in `desktop/package.json` records this requirement. The repository's desktop CI and installer workflow already use Node.js 22, which satisfies it when the selected 22.x patch is 22.12.0 or later.
-- Node.js 22 x64 is available for Intel Macs and its release builds support macOS 11 or later. The standalone Node version used to install/build the shell is separate from the Node runtime embedded inside Electron.
-- The macOS packaging workflow uses a GitHub-hosted macOS runner; that is **not proof of runtime compatibility on macOS 12.7.4**. The packaged Intel build still needs to be installed and launched on the owner's actual Monterey Mac, with sign-in, microphone permission, navigation, offline handling and window state checked.
-- Official references: [Electron 43.10.0 release](https://releases.electronjs.org/release/v43.10.0), [Electron breaking changes](https://www.electronjs.org/docs/latest/breaking-changes/), and [Electron release schedule](https://releases.electronjs.org/schedule).
+## Runtime architecture
 
-## Security rules (all in `desktop/src/security.js`, unit-tested, and checked in a real Electron window under a virtual display)
-- Packaged builds load **https only**; `http` is accepted only for `localhost` in development; no user name or password in the address.
-- The page gets no Node, no `require`, no Electron objects (context isolation, sandbox, empty preload).
-- Navigation and popups are limited to the app's own origin, in **every** window (a gap found and fixed during testing: popups first escaped the guard). Other sites open in the normal browser, `https` only. `file:`, `smb:`, `ms-msdt:` and similar links are refused.
-- Permissions: only the **microphone**, only for the app's own pages (test calls). Camera, location, notifications, clipboard, devices are refused. Verified: microphone granted; camera, location and notifications denied.
-- Bad certificates are never accepted. Developer tools are off in packaged builds. One window instance at a time. No telemetry, no auto-updater.
-- If the app cannot be reached, a local offline page with "Try again" is shown.
+The Electron main process starts an Electron-managed \`utilityProcess\` for the bundled Next.js server. That server binds to IPv4 loopback (\`127.0.0.1\)) on a dynamically reserved internal port. The desktop window uses the stable origin \`http://localhost:3000\`; a local gateway bound only to \`127.0.0.1:3000\` forwards page requests to the internal Next.js server and API requests to the configured backend.
 
-## Installers (added 2026-12-01)
-- **Windows** (x64, `.exe` NSIS) and **macOS** (Intel and Apple silicon, `.dmg`) are built by the GitHub Actions workflow *Desktop installers*, because macOS installers can only be built on a Mac and Windows installers need Windows tooling that is not available in Claude's Linux workspace (a local attempt failed at the Windows step and its output was discarded).
-- With no address given, the workflow makes **TEST builds**: the window title says "TEST BUILD (not for customers)" and the app opens `http://localhost:3000`, so you can try it on one computer with the web app running locally. Only localhost http is accepted in a test build; every other address must be https.
-- With an https address (run it by hand from the Actions tab and fill in `app_url`) it makes a customer build for that address.
-- The workflow runs automatically on pushes to `feature/frontend-shell-and-voice-foundation` that change `desktop/` (or this workflow), and on pull requests targeting `feature/frontend-shell-and-voice-foundation` or `chatgpt/ci-quality-gates` when desktop files change. It can also be run by hand. Download the `.exe` / `.dmg` from the run's **Artifacts**. Pull-request builds are for validation only; nothing is published or released.
-- Unsigned: Windows SmartScreen shows "unknown publisher" (More info > Run anyway); on macOS right-click the app > Open, or allow it in System Settings > Privacy & Security. Do not give unsigned installers to customers.
-- Claude could not start or watch the run itself (its GitHub CLI token is invalid), so whether the first run succeeds is **unknown** until you look at the Actions tab.
+The internal port is selected at runtime, not assumed to belong to Kasora. The utility process reports readiness over Electron's parent-process message channel only after its own server socket is listening. The main process then requests the \`/login\` route before opening the window. A different process occupying port 3000 causes startup to fail; it is never treated as the Kasora server.
 
-## Build and run
-```
-cd desktop
+Chromium maps the \`localhost\` host to IPv4 loopback for the packaged desktop process so that the window and gateway use the same local address. The gateway validates the Host header and rejects foreign Origin headers. It does not expose a public network listener.
+
+## Backend connectivity and authentication
+
+Desktop API calls use same-origin paths, for example \`/api/v1/auth/me\`. The gateway forwards the original request method, path, query, session cookie and \`Origin: http://localhost:3000\` to the configured backend. Backend \`Set-Cookie\` responses are relayed to the local origin. This keeps the browser's API request same-origin; it does not relax the backend's cookie, CORS or CSRF policies.
+
+The existing backend cookie settings remain \`HttpOnly\`, \`Secure\` in production and \`SameSite=Lax\`. The gateway does not read, store or create a session token. It only relays the cookie that the browser sends. The backend remains responsible for authentication, permissions and tenant isolation.
+
+The voice test WebSocket at \`/api/v1/voice/test-call\` is proxied through the same gateway. The gateway forwards its exact local Origin and session cookie to the backend. Other WebSocket paths are refused.
+
+Set \`backendUrl\` in \`desktop/app-config.json\` to the **HTTPS origin** of the deployed Kasora API before making a customer build. Example: \`https://api.example.com\`. Do not include \`/api/v1\`, a path, credentials, a query or a fragment. Installed builds use only this endpoint embedded in \`resources/app-config.json\`; an environment variable cannot redirect a customer's authenticated desktop session. For local development only, \`KASORA_BACKEND_URL=http://127.0.0.1:8000\` is accepted.
+
+The deployed backend must deliberately include the exact desktop origin \`http://localhost:3000\` in its CORS and CSRF Origin allowlists. The repository development default includes this origin. Production deployments must configure it explicitly; do not use wildcard origins or disable CSRF checks. With no endpoint configured, the interface still opens but API operations return a clear backend-not-configured response.
+
+## Packaging and integrity checks
+
+The frontend packaging script copies Next.js standalone output, static assets and public files, including \`node_modules/next\`, into \`desktop/build/frontend\`. It creates a SHA-256 manifest for every packaged frontend file. The electron-builder \`afterPack\` hook copies the complete frontend into the platform's application Resources folder and verifies it there. The manifest is included inside the application archive and is checked again at application startup. Missing, added or changed frontend files cause startup to fail closed.
+
+A second CI check searches the built installer output for the packaged standalone runtime, verifies it against the manifest, starts the actual packaged Next.js server from its Resources folder, and requests \`/login\`. This verifies that the installed frontend runtime is present and runnable; it is not a full graphical Electron launch test.
+
+## Process lifecycle and Electron security
+
+- The Next.js server runs in Electron's \`utilityProcess\`, not through \`ELECTRON_RUN_AS_NODE\`.
+- The utility process receives an allowlisted environment; API keys and unrelated environment variables are not inherited.
+- Startup waits for an IPC readiness message and a successful \`/login\` health probe.
+- An unexpected frontend exit takes the window to a local recovery page. Its Restart button starts a fresh managed process and reloads the app only after the new health check passes.
+- Normal application quit awaits gateway and utility-process shutdown.
+- The \`RunAsNode\`, \`NODE_OPTIONS\` and Node inspector environment/CLI fuses are disabled. Embedded ASAR integrity validation is enabled. The external frontend Resources folder is verified against the manifest, so the app is not restricted by the incompatible only-load-from-ASAR fuse.
+- The page has no Node or Electron API exposure: context isolation, sandboxing, disabled Node integration and the empty preload remain enabled.
+- Navigation and popups remain restricted to the application origin. The microphone is the only requested media permission.
+
+
+## Desktop icon shape
+
+The Windows ICO and macOS ICNS are generated from the official `frontend/public/kasora-logo.png` artwork. The generator preserves the supplied navy hub-and-nodes symbol and cream background, adds an antialiased 22.5% rounded-square mask with transparent outer corners, and verifies the corner transparency and opaque centre after writing both icon formats. The in-app mark uses a matching 23% CSS radius. The logo artwork itself is not redrawn or stretched.
+
+## Build
+
+\`\`\`bash
+cd frontend
 npm ci
-KASORA_APP_URL=http://localhost:3000 npm start     # development, against the local web app
-npm test                                          # 6 unit tests, no display needed
-```
-Installers: set `appUrl` in `desktop/app-config.json` (https only) or use the manual GitHub Actions workflow **Desktop installers** (`.github/workflows/desktop.yml`), which builds `.exe` (Windows, NSIS) and `.dmg` (macOS) as downloadable artifacts. Nothing is published automatically.
+npm run build
 
-## Verified, and not verified
-- Previous verification was performed on Linux with Electron 45.5.0. The Electron 43.10.0 pin must pass a fresh clean install, the 6 unit tests and packaging checks before it is considered verified.
-- **Not verified:** actual Windows and macOS installers (the workflow has not been seen to run), installing/opening on either OS, the real KASORA web app's sign-in inside the shell (cookie/Origin behaviour on a real deployed domain), microphone on those systems.
-- A single-sign-on or payment page on another domain would be blocked in the window (it opens in the browser instead). None exists today.
+cd ../desktop
+npm ci
+npm test
+npm run prepare:frontend
+npm run dist:mac       # Intel and Apple silicon DMGs
+npm run dist:win       # Windows x64 installer
+npm run verify:packaged
+\`\`\`
 
-## Needs the owner
-1. A deployed https address for the web app and API (same site, or cookies configured for cross-site use).
-2. **Code signing**: a Windows certificate and an Apple Developer ID plus notarisation. Without them Windows shows "unknown publisher" and macOS blocks the app. Certificates are personal purchases/accounts, so Claude has not touched them.
-3. An app icon (`desktop/assets/`, `icon.ico` / `icon.icns` / 1024 px PNG). The default Electron icon is used until then.
-4. A decision on automatic updates (needs signing and a place to host releases).
+For a manual GitHub Actions installer build, the optional \`backend_url\` input accepts an HTTPS API origin. Leave it blank for a UI-only validation build. The workflow does not publish releases.
 
-## Not done on purpose
-- Staff softphone or calling inside the desktop app: separate work, and real telephony still needs the provider approval steps in `telephony-telnyx.md`.
-- Mac App Store / Microsoft Store packaging.
+## Monterey compatibility
+
+The desktop project uses Electron 43.10.0 as a temporary bridge for macOS Monterey 12. Electron 43 is a short-lived compatibility line, not a long-term support commitment. Node.js >=22.12.0 is required for desktop development and packaging.
+
+A GitHub-hosted macOS build is not proof of runtime compatibility on the Intel Mac running macOS Monterey 12.7.4. The owner must install and manually test the Intel DMG before this PR can be considered release-ready.
+
+Official references:
+- [Electron utilityProcess](https://www.electronjs.org/docs/latest/api/utility-process)
+- [Electron parentPort](https://www.electronjs.org/docs/latest/api/parent-port)
+- [Electron fuses](https://www.electronjs.org/docs/latest/tutorial/fuses)
+- [electron-builder build hooks](https://www.electron.build/docs/features/hooks/)
+- [Electron 43.10.0 release](https://releases.electronjs.org/release/v43.10.0)
+
+## Remaining owner-side checks
+
+1. Install the latest Intel DMG on macOS Monterey 12.7.4 and launch it without the source repository or a separate frontend server.
+2. Configure a deployment whose CORS and CSRF allowlists explicitly contain \`http://localhost:3000\`; sign in and verify that the session persists and logout clears it.
+3. Start a voice test call and verify microphone permission plus the WebSocket session.
+4. Quit with Cmd+Q and confirm the local frontend utility process stops.
+5. Force-quit and relaunch; confirm no orphaned process blocks startup.
+6. Occupy port 3000 with a harmless test listener; Kasora must refuse to load it.
+7. Turn off Wi-Fi; the interface should still render, while backend-dependent actions clearly report unavailable.
+8. Restore connectivity and confirm backend requests work again.
+
+Unsigned installer artifacts are for development validation only. Code signing, notarization, automatic updates and customer release are separate work and require explicit owner approval.

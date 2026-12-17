@@ -1,0 +1,11 @@
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const { normalizeBackendUrl } = require("../src/config");
+const desktop = path.resolve(__dirname, "..");
+const file = path.join(desktop, "app-config.json");
+const config = JSON.parse(fs.readFileSync(file, "utf8"));
+const backendUrl = normalizeBackendUrl(process.env.KASORA_BACKEND_URL || "", { packaged: true });
+config.backendUrl = backendUrl || "";
+fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
+console.log(backendUrl ? "Embedded HTTPS backend origin: " + backendUrl : "No backend endpoint embedded; backend operations will be unavailable in this validation build.");

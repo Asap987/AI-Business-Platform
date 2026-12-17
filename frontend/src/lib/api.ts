@@ -76,7 +76,8 @@ export interface RequestOptions {
 
 function buildUrl(path: string, query?: RequestOptions["query"]): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;
-  const url = new URL(`${API_BASE_URL}${API_PREFIX}${normalized}`);
+  const base = API_BASE_URL || (typeof window !== "undefined" ? window.location.origin : "http://localhost:8000");
+  const url = new URL(`${API_PREFIX}${normalized}`, base);
   if (query) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined && value !== null && value !== "") {
