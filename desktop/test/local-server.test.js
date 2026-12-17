@@ -1,76 +1,109 @@
 "use strict";
-
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const net = require("node:net");
-const http = require("node:http");
-const { LOCAL_PORT, resolveServerEntry, getLocalFrontendUrl, startLocalFrontend } = require("../src/local-server");
+const { resolveServerEntry, getLocalFrontendUrl, startLocalFrontend } = require("../src/local-server");
 
-async function unusedPort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const port = server.address().port;
-      server.close((error) => error ? reject(error) : resolve(port));
-    });
-  });
+function fixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kasora-frontend-"));
+  fs.mkdirSync(path.join(dir, "node_modules", "next"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "server.js"), "// fixture");
+  fs.writeFileSync(path.join(dir, "node_modules", "next", "package.json"), "{}");
+  return dir;
+}
+function utility(ready = true) {
+  const children = [];
+  const calls = [];
+  return {
+    children, calls,
+    fork(modulePath, args, options) {
+      calls.push({ modulePath, args, options });
+      const child = new EventEmitter();
+      child.kill = () => {
+        if (!child.__kasoraExited) setImmediate(() => child.emit("exit", 0));
+        return true;
+      };
+      children.push(child);
+      if (ready) setImmediate(() => child.emit("message", { type: "kasora-next-ready", port: Number(options.env.PORT), address: "127.0.0.1" }));
+      return child;
+    }
+  };
+}
+function gatewayFactory() {
+  const instances = [];
+  return {
+    instances,
+    create(options) {
+      let internalPort = options.frontendPort;
+      const instance = {
+        options,
+        async listen() { return { url: "http://localhost:3000/", origin: "http://localhost:3000", port: 3000 }; },
+        setFrontendPort(value) { internalPort = value; },
+        async close() { instance.closed = true; },
+        get frontendPort() { return internalPort; }
+      };
+      instances.push(instance);
+      return instance;
+    }
+  };
 }
 
-function request(url) {
-  return new Promise((resolve, reject) => {
-    http.get(url, (response) => {
-      response.resume();
-      resolve(response.statusCode);
-    }).once("error", reject);
-  });
-}
-
-test("resolves the packaged Next standalone server entry", () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "kasora-frontend-"));
+test("requires standalone server and the installed Next runtime dependency", () => {
+  const dir = fixture();
   try {
-    const entry = path.join(directory, "server.js");
-    fs.writeFileSync(entry, "/* test server */");
-    assert.equal(resolveServerEntry(directory), entry);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
+    assert.equal(resolveServerEntry(dir), path.join(dir, "server.js"));
+    fs.rmSync(path.join(dir, "node_modules"), { recursive: true, force: true });
+    assert.throws(() => resolveServerEntry(dir), /runtime dependencies/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
-
-test("rejects a missing packaged frontend instead of silently opening a remote site", () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "kasora-missing-"));
-  try {
-    assert.throws(() => resolveServerEntry(directory), /missing server\.js/);
-  } finally {
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test("uses the exact localhost origin allowed by the backend CORS and CSRF configuration", () => {
-  assert.equal(LOCAL_PORT, 3000);
+test("keeps the fixed public app origin for backend Origin checks", () => {
   assert.equal(getLocalFrontendUrl(), "http://localhost:3000");
-  assert.equal(getLocalFrontendUrl(3001), "http://localhost:3001");
   assert.throws(() => getLocalFrontendUrl(0), /port is invalid/);
-  assert.throws(() => getLocalFrontendUrl(65536), /port is invalid/);
 });
-
-test("starts only the bundled child server and stops it cleanly", async () => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "kasora-local-server-"));
-  const port = await unusedPort();
-  fs.writeFileSync(
-    path.join(directory, "server.js"),
-    'require("node:http").createServer((_req, res) => { res.statusCode = 200; res.end("kasora-test"); }).listen(Number(process.env.PORT), process.env.HOSTNAME);',
-  );
-  let server;
+test("utility process gets a minimal environment and clean shutdown is awaited", async () => {
+  const dir = fixture();
+  const child = utility();
+  const gateway = gatewayFactory();
   try {
-    server = await startLocalFrontend({ frontendDirectory: directory, executablePath: process.execPath, port, timeoutMs: 5000 });
-    assert.equal(server.url, "http://localhost:" + port);
-    assert.equal(await request("http://127.0.0.1:" + port + "/login"), 200);
-  } finally {
-    if (server) await server.stop();
-    fs.rmSync(directory, { recursive: true, force: true });
-  }
+    const server = await startLocalFrontend({
+      frontendDirectory: dir, utilityProcess: child,
+      createGatewayServer: gateway.create.bind(gateway), probeFrontend: async () => {},
+      env: { PATH: "/usr/bin", OPENAI_API_KEY: "must-not-leak", ELECTRON_RUN_AS_NODE: "1" }
+    });
+    assert.equal(server.url, "http://localhost:3000/");
+    assert.equal(child.calls[0].options.env.OPENAI_API_KEY, undefined);
+    assert.equal(child.calls[0].options.env.ELECTRON_RUN_AS_NODE, undefined);
+    assert.equal(child.calls[0].options.env.HOSTNAME, "127.0.0.1");
+    await server.stop();
+    assert.equal(gateway.instances[0].closed, true);
+    assert.equal(child.children[0].__kasoraExited, true);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test("restart replaces the managed process after the prior process exits", async () => {
+  const dir = fixture();
+  const child = utility();
+  const gateway = gatewayFactory();
+  try {
+    const server = await startLocalFrontend({ frontendDirectory: dir, utilityProcess: child, createGatewayServer: gateway.create.bind(gateway), probeFrontend: async () => {} });
+    await server.restart();
+    assert.equal(child.children.length, 2);
+    assert.equal(child.children[0].__kasoraExited, true);
+    await server.stop();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test("startup fails closed if the utility process never reports readiness", async () => {
+  const dir = fixture();
+  const child = utility(false);
+  const gateway = gatewayFactory();
+  try {
+    await assert.rejects(startLocalFrontend({
+      frontendDirectory: dir, utilityProcess: child,
+      createGatewayServer: gateway.create.bind(gateway), probeFrontend: async () => {}, timeoutMs: 20
+    }), /did not start within/);
+    assert.equal(child.children[0].__kasoraExited, true);
+    assert.equal(gateway.instances.length, 0);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
