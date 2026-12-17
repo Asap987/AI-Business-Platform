@@ -34,7 +34,8 @@ export function describeError(code: string): string {
 }
 
 export function callUrl(): string {
-  return `${API_BASE_URL.replace(/^http/, "ws")}${API_PREFIX}/voice/test-call`;
+  const base = API_BASE_URL || window.location.origin;
+  return `${base.replace(/^http/, "ws")}${API_PREFIX}/voice/test-call`;
 }
 
 function micErrorText(error: unknown): string {
