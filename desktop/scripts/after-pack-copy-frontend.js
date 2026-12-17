@@ -9,7 +9,7 @@ exports.default = async function afterPack(context) {
   const manifest = path.join(desktop, "assets", "frontend-manifest.json");
   const mac = context.electronPlatformName === "darwin";
   const resources = mac
-    ? path.join(context.appOutDir, "Contents", "Resources")
+    ? path.join(context.appOutDir, context.packager.appInfo.productFilename + ".app", "Contents", "Resources")
     : path.join(context.appOutDir, "resources");
   const destination = path.join(resources, "frontend");
   if (!fs.existsSync(source) || !fs.existsSync(manifest)) throw new Error("The packaged Kasora frontend or its integrity manifest is missing before afterPack.");
