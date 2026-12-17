@@ -23,7 +23,7 @@ export function KasoraMark({
       aria-hidden={title ? undefined : true}
     >
       <Image
-        src="/kasora-logo.webp"
+        src="/kasora-logo.png"
         alt=""
         width={200}
         height={200}

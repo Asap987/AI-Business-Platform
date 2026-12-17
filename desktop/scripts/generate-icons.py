@@ -14,7 +14,7 @@ except ImportError as exc:
 
 DESKTOP = Path(__file__).resolve().parents[1]
 REPO = DESKTOP.parent
-SOURCE = REPO / "frontend" / "public" / "kasora-logo.webp"
+SOURCE = REPO / "frontend" / "public" / "kasora-logo.png"
 ASSETS = DESKTOP / "assets"
 ICO = ASSETS / "kasora.ico"
 ICNS = ASSETS / "kasora.icns"
