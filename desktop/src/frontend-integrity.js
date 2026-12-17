@@ -2,8 +2,16 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+// macOS may add Finder metadata / AppleDouble sidecars when an app bundle is
+// copied between filesystems. They are not application payload and must not
+// make an otherwise intact frontend fail its manifest check.
+function isMacMetadata(name) {
+  return name === ".DS_Store" || name.startsWith("._") || name === "__MACOSX";
+}
 function collectFiles(root, relative = "") {
-  const entries = fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  const entries = fs.readdirSync(path.join(root, relative), { withFileTypes: true })
+    .filter((entry) => !isMacMetadata(entry.name))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const files = [];
   for (const entry of entries) {
     const child = relative ? path.join(relative, entry.name) : entry.name;
@@ -38,7 +46,20 @@ function verifyFrontendIntegrity(frontendDirectory, manifestPath) {
     }
     expected.set(item.path, item);
   }
-  if (actual.length !== expected.size || actual.some((file) => !expected.has(file))) throw new Error("The packaged Kasora frontend files do not match the application manifest. Reinstall Kasora.");
+  const actualSet = new Set(actual);
+  const missing = [...expected.keys()].filter((file) => !actualSet.has(file));
+  const unexpected = actual.filter((file) => !expected.has(file));
+  if (missing.length || unexpected.length) {
+    const describe = (label, paths) => paths.length
+      ? label + ": " + paths.slice(0, 8).join(", ") + (paths.length > 8 ? ", …" : "")
+      : "";
+    const details = [describe("missing", missing), describe("unexpected", unexpected)].filter(Boolean).join("; ");
+    throw new Error(
+      "The packaged Kasora frontend files do not match the application manifest" +
+      (details ? " (" + details + ")" : "") +
+      ". Reinstall Kasora."
+    );
+  }
   for (const relative of actual) {
     const item = expected.get(relative);
     const bytes = fs.readFileSync(path.join(root, relative));
