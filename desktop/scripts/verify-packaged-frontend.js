@@ -71,7 +71,11 @@ async function smoke(frontend) {
     }
     if (exited) throw new Error("The packaged Next.js server exited before /login became available.");
     if (!(status >= 200 && status < 400)) throw new Error("The packaged /login route did not become ready. HTTP " + status + (lastError ? "; " + lastError.message : ""));
-    console.log("Packaged frontend launch check passed: /login returned HTTP " + status + " from " + frontend);
+    // A real route request can create Next.js runtime cache files. Verify a
+    // second time to ensure those writable cache entries do not poison the next
+    // app launch, while immutable app files are still checked.
+    verifyFrontendIntegrity(frontend, manifest);
+    console.log("Packaged frontend launch check passed: /login returned HTTP " + status + " and integrity remained valid after Next.js generated its runtime cache at " + frontend);
   } finally {
     if (!exited) child.kill("SIGTERM");
     await new Promise((resolve) => {

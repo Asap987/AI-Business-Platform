@@ -8,6 +8,13 @@ const path = require("node:path");
 function isMacMetadata(name) {
   return name === ".DS_Store" || name.startsWith("._") || name === "__MACOSX";
 }
+// Next.js writes response and fetch cache entries while serving requests. These
+// are runtime data, not executable application payload, so they live outside
+// the immutable file manifest. Every other file remains covered by SHA-256.
+const RUNTIME_CACHE_DIRECTORIES = new Set([
+  ".next/server/route-cache",
+  ".next/cache/fetch-cache",
+]);
 function collectFiles(root, relative = "") {
   const entries = fs.readdirSync(path.join(root, relative), { withFileTypes: true })
     .filter((entry) => !isMacMetadata(entry.name))
@@ -16,7 +23,11 @@ function collectFiles(root, relative = "") {
   for (const entry of entries) {
     const child = relative ? path.join(relative, entry.name) : entry.name;
     if (entry.isSymbolicLink()) throw new Error("The packaged frontend contains an unexpected symbolic link: " + child);
-    if (entry.isDirectory()) files.push(...collectFiles(root, child));
+    if (entry.isDirectory()) {
+      const normalized = child.split(path.sep).join("/");
+      if (RUNTIME_CACHE_DIRECTORIES.has(normalized)) continue;
+      files.push(...collectFiles(root, child));
+    }
     else if (entry.isFile()) files.push(child.split(path.sep).join("/"));
     else throw new Error("The packaged frontend contains an unsupported filesystem entry: " + child);
   }
@@ -68,4 +79,4 @@ function verifyFrontendIntegrity(frontendDirectory, manifestPath) {
   }
   return true;
 }
-module.exports = { createFrontendManifest, verifyFrontendIntegrity };
+module.exports = { createFrontendManifest, verifyFrontendIntegrity, RUNTIME_CACHE_DIRECTORIES };
