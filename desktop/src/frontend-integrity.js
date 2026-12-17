@@ -1,0 +1,50 @@
+"use strict";
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+function collectFiles(root, relative = "") {
+  const entries = fs.readdirSync(path.join(root, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  const files = [];
+  for (const entry of entries) {
+    const child = relative ? path.join(relative, entry.name) : entry.name;
+    if (entry.isSymbolicLink()) throw new Error("The packaged frontend contains an unexpected symbolic link: " + child);
+    if (entry.isDirectory()) files.push(...collectFiles(root, child));
+    else if (entry.isFile()) files.push(child.split(path.sep).join("/"));
+    else throw new Error("The packaged frontend contains an unsupported filesystem entry: " + child);
+  }
+  return files;
+}
+function createFrontendManifest(frontendDirectory) {
+  const root = path.resolve(frontendDirectory);
+  if (!fs.statSync(root).isDirectory()) throw new Error("The standalone frontend directory is missing.");
+  const files = collectFiles(root);
+  if (!files.includes("server.js") || !files.includes("node_modules/next/package.json")) throw new Error("The standalone frontend is incomplete: server.js or its Next.js runtime is missing.");
+  return { version: 1, files: files.map((relative) => {
+    const bytes = fs.readFileSync(path.join(root, relative));
+    return { path: relative, size: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex") };
+  }) };
+}
+function verifyFrontendIntegrity(frontendDirectory, manifestPath) {
+  let manifest;
+  try { manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")); }
+  catch { throw new Error("The packaged Kasora frontend integrity manifest is missing or unreadable."); }
+  if (!manifest || manifest.version !== 1 || !Array.isArray(manifest.files)) throw new Error("The packaged Kasora frontend integrity manifest has an unsupported format.");
+  const root = path.resolve(frontendDirectory);
+  const actual = collectFiles(root);
+  const expected = new Map();
+  for (const item of manifest.files) {
+    if (!item || typeof item.path !== "string" || path.isAbsolute(item.path) || item.path.split(/[\\/]/).includes("..") || !/^[a-f0-9]{64}$/.test(item.sha256) || !Number.isInteger(item.size) || expected.has(item.path)) {
+      throw new Error("The packaged Kasora frontend integrity manifest contains an invalid entry.");
+    }
+    expected.set(item.path, item);
+  }
+  if (actual.length !== expected.size || actual.some((file) => !expected.has(file))) throw new Error("The packaged Kasora frontend files do not match the application manifest. Reinstall Kasora.");
+  for (const relative of actual) {
+    const item = expected.get(relative);
+    const bytes = fs.readFileSync(path.join(root, relative));
+    const digest = crypto.createHash("sha256").update(bytes).digest("hex");
+    if (bytes.length !== item.size || digest !== item.sha256) throw new Error("The packaged Kasora frontend failed its integrity check (" + relative + "). Reinstall Kasora.");
+  }
+  return true;
+}
+module.exports = { createFrontendManifest, verifyFrontendIntegrity };
