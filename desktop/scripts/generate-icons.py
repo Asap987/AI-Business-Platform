@@ -44,10 +44,10 @@ def main() -> None:
         icon.save(
             ICNS,
             format="ICNS",
-            sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512)],
+            sizes=[(16, 16), (32, 32), (64, 64), (128, 128), (256, 256), (512, 512), (1024, 1024)],
         )
 
-    for path in (ICO, ICNS):
+    with Image.open(ICNS) as generated_icns:\n        if generated_icns.size != (1024, 1024):\n            raise SystemExit(f"macOS icon is missing its 1024-pixel representation: {generated_icns.size}")\n    with Image.open(ICO) as generated_ico:\n        if generated_ico.size != (256, 256):\n            raise SystemExit(f"Windows icon is missing its 256-pixel representation: {generated_ico.size}")\n\n    for path in (ICO, ICNS):
         if not path.is_file() or path.stat().st_size < 1024:
             raise SystemExit(f"Icon generation failed or produced an invalid file: {path}")
     print(f"Generated Windows icon: {ICO} ({ICO.stat().st_size:,} bytes)")
