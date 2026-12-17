@@ -5,9 +5,14 @@ on:
     branches: [feature/frontend-shell-and-voice-foundation, chatgpt/offline-shell-phase1]
     paths: ["desktop/**", "frontend/**", ".github/workflows/desktop.yml"]
   pull_request:
-    branches: [feature/frontend-shell-and-voice-foundation, chatgpt/ci-quality-gates, chatgpt/electron-monterey-compat]
+    branches: [feature/frontend-shell-and-voice-foundation, chatgpt/ci-quality-gates, chatgpt/electron-monterey-compat, chatgpt/offline-shell-phase1]
     paths: ["desktop/**", "frontend/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
+    inputs:
+      backend_url:
+        description: "Optional HTTPS origin for the Kasora API (origin only, no path). Leave blank for UI-only validation."
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
@@ -40,6 +45,12 @@ jobs:
       - name: Run desktop tests
         working-directory: desktop
         run: npm test
+      - name: Configure backend endpoint for manual builds
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: desktop
+        env:
+          KASORA_BACKEND_URL: ${{ inputs.backend_url }}
+        run: node scripts/set-build-config.js
       - name: Package standalone frontend
         working-directory: desktop
         run: npm run prepare:frontend
@@ -48,6 +59,9 @@ jobs:
         run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify packaged frontend and launch login route
+        working-directory: desktop
+        run: npm run verify:packaged
       - uses: actions/upload-artifact@v4
         with:
           name: kasora-desktop-${{ matrix.os }}

@@ -1,33 +1,30 @@
 "use strict";
-
 const fs = require("node:fs");
 const path = require("node:path");
+const { createFrontendManifest } = require("../src/frontend-integrity");
 
-const desktopDirectory = path.resolve(__dirname, "..");
-const repositoryDirectory = path.resolve(desktopDirectory, "..");
-const frontendDirectory = path.join(repositoryDirectory, "frontend");
-const standaloneDirectory = path.join(frontendDirectory, ".next", "standalone");
-const outputDirectory = path.join(desktopDirectory, "build", "frontend");
+const desktop = path.resolve(__dirname, "..");
+const frontend = path.resolve(desktop, "..", "frontend");
+const standalone = path.join(frontend, ".next", "standalone");
+const output = path.join(desktop, "build", "frontend");
+const manifestPath = path.join(desktop, "build", "frontend-manifest.json");
 
-function copyDirectory(source, destination) {
-  if (!fs.existsSync(source)) return;
-  fs.mkdirSync(path.dirname(destination), { recursive: true });
-  fs.cpSync(source, destination, { recursive: true, force: true });
-}
-
-if (!fs.existsSync(path.join(standaloneDirectory, "server.js"))) {
+if (!fs.existsSync(path.join(standalone, "server.js"))) {
   throw new Error("Next.js standalone output is missing. Run npm ci and npm run build in frontend first.");
 }
+fs.rmSync(output, { recursive: true, force: true });
+fs.mkdirSync(path.dirname(output), { recursive: true });
+fs.cpSync(standalone, output, { recursive: true, force: true, dereference: true });
 
-fs.rmSync(outputDirectory, { recursive: true, force: true });
-copyDirectory(standaloneDirectory, outputDirectory);
-copyDirectory(
-  path.join(frontendDirectory, ".next", "static"),
-  path.join(outputDirectory, ".next", "static"),
-);
-copyDirectory(
-  path.join(frontendDirectory, "public"),
-  path.join(outputDirectory, "public"),
-);
-
-console.log("Packaged standalone Kasora frontend at " + outputDirectory);
+for (const pair of [
+  [path.join(frontend, ".next", "static"), path.join(output, ".next", "static")],
+  [path.join(frontend, "public"), path.join(output, "public")]
+]) {
+  if (fs.existsSync(pair[0])) {
+    fs.mkdirSync(path.dirname(pair[1]), { recursive: true });
+    fs.cpSync(pair[0], pair[1], { recursive: true, force: true, dereference: true });
+  }
+}
+const manifest = createFrontendManifest(output);
+fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600 });
+console.log("Packaged standalone Kasora frontend (" + manifest.files.length + " files) at " + output);
