@@ -3,14 +3,20 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { verifyFrontendIntegrity } = require("../src/frontend-integrity");
 
+function resolveResourcesDirectory(context) {
+  if (context.electronPlatformName === "darwin") {
+    return path.join(context.appOutDir, context.packager.appInfo.productFilename + ".app", "Contents", "Resources");
+  }
+  return path.join(context.appOutDir, "resources");
+}
+
+exports.resolveResourcesDirectory = resolveResourcesDirectory;
+
 exports.default = async function afterPack(context) {
   const desktop = path.resolve(__dirname, "..");
   const source = path.join(desktop, "build", "frontend");
   const manifest = path.join(desktop, "assets", "frontend-manifest.json");
-  const mac = context.electronPlatformName === "darwin";
-  const resources = mac
-    ? path.join(context.appOutDir, context.packager.appInfo.productFilename + ".app", "Contents", "Resources")
-    : path.join(context.appOutDir, "resources");
+  const resources = resolveResourcesDirectory(context);
   const destination = path.join(resources, "frontend");
   if (!fs.existsSync(source) || !fs.existsSync(manifest)) throw new Error("The packaged Kasora frontend or its integrity manifest is missing before afterPack.");
   fs.mkdirSync(resources, { recursive: true });
